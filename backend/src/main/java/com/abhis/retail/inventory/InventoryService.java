@@ -49,27 +49,32 @@ public class InventoryService {
 
     @Transactional
     public PostResult reverse(long ledgerId, ReverseIn in) {
+        UUID loc = jdbc.sql("SELECT location_id FROM stock_ledger WHERE id = :id AND entity_id = :e").param("id", ledgerId).param("e", entity.currentEntityId())
+                .query(UUID.class).optional().orElseThrow(() -> new Errors.NotFound("Movement not found."));
+        access.requireAt("inventory.reverse", loc);
+        return reverseInternal(ledgerId, in.reason(), in.idempotencyKey());
+    }
+
+    /** Reversal without a permission check: callers (e.g. receipt reversal) must have authorised the business action themselves. */
+    @Transactional
+    public PostResult reverseInternal(long ledgerId, String reason, String idempotencyKey) {
         var o = jdbc.sql("""
                 SELECT location_id, variant_id, batch_id, movement_type, quantity_delta, unit_cost, reverses_id FROM stock_ledger WHERE id = :id AND entity_id = :e""")
                 .param("id", ledgerId).param("e", entity.currentEntityId())
                 .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getObject(3, UUID.class), rs.getString(4),
                         rs.getBigDecimal(5), rs.getBigDecimal(6), rs.getObject(7)}).optional().orElseThrow(() -> new Errors.NotFound("Movement not found."));
         UUID loc = (UUID) o[0], variant = (UUID) o[1], batch = (UUID) o[2]; BigDecimal delta = (BigDecimal) o[4], cost = (BigDecimal) o[5];
-        access.requireAt("inventory.reverse", loc);
         if (o[6] != null) throw new Errors.Conflict("A reversal can't itself be reversed. Post a new movement instead.");
         if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM stock_ledger WHERE reverses_id = :id)").param("id", ledgerId).query(Boolean.class).single())
             throw new Errors.Conflict("That movement was already reversed.");
         if (delta.signum() > 0) engine.withdrawLayerOf(ledgerId, delta);
         var posted = engine.post(new InventoryEngine.Posting(loc, variant, batch, Type.REVERSAL, delta.negate(), delta.signum() < 0 ? cost : null,
-                in.reason().trim(), "REVERSAL_OF", Long.toString(ledgerId), ledgerId, in.idempotencyKey(), access.currentUserId(), null));
-        if (!posted.duplicate()) {
-            if (delta.signum() < 0) { /* outflow undone: the engine created a layer at the original cost */ }
-            audit.record("STOCK_REVERSAL", "stock_ledger", Long.toString(posted.ledgerId()), loc, Map.of("reverses", ledgerId, "reason", in.reason().trim()));
-        }
+                reason.trim(), "REVERSAL_OF", Long.toString(ledgerId), ledgerId, idempotencyKey, access.currentUserId(), null));
+        if (!posted.duplicate()) audit.record("STOCK_REVERSAL", "stock_ledger", Long.toString(posted.ledgerId()), loc, Map.of("reverses", ledgerId, "reason", reason.trim()));
         return new PostResult(posted.ledgerId(), posted.onHand(), posted.avgCost(), posted.duplicate());
     }
 
-    UUID findOrCreateBatch(UUID variantId, BatchIn b) {
+    public UUID findOrCreateBatch(UUID variantId, BatchIn b) {
         if (b.mrp() != null && (b.mrp().signum() < 0 || b.mrp().stripTrailingZeros().scale() > 2)) throw new Errors.Invalid("Batch MRP must have at most 2 decimals.");
         if (b.mfgDate() != null && b.expiryDate() != null && b.expiryDate().isBefore(b.mfgDate())) throw new Errors.Invalid("Expiry date is before the manufacturing date.");
         UUID e = entity.currentEntityId();
