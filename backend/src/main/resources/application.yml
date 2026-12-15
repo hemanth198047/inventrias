@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: retail-platform
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/retail}
+    username: ${DB_USER:retail}
+    password: ${DB_PASSWORD:}
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    validate-on-migrate: true
+    clean-disabled: true
+  jackson:
+    default-property-inclusion: non_null
+
+server:
+  port: ${PORT:8080}
+  servlet:
+    session:
+      timeout: 8h
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${COOKIE_SECURE:false}
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+springdoc:
+  api-docs:
+    enabled: ${OPENAPI_ENABLED:true}
+  swagger-ui:
+    enabled: ${OPENAPI_ENABLED:true}
+
+retail:
+  bootstrap:
+    entity-name: ${BOOTSTRAP_ENTITY_NAME:My Business}
+    owner-username: ${BOOTSTRAP_OWNER_USERNAME:owner}
+    owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
+  login:
+    max-failures: 5
+    lock-minutes: 15
