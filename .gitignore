@@ -1,0 +1,12 @@
+.env
+*.pem
+*.key
+infra/secrets/
+backend/target/
+backend/out/
+frontend/node_modules/
+frontend/dist/
+data/
+backups/
+*.log
+.DS_Store
