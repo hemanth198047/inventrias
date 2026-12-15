@@ -215,7 +215,11 @@ public class CatalogueService {
                 .query(String.class).optional().orElseThrow(() -> new Errors.NotFound("Product not found."));
         LifecycleState from = LifecycleState.valueOf(current);
         if (!from.canTransitionTo(to)) throw new Errors.Conflict("A " + from.name().toLowerCase(Locale.ROOT) + " product cannot become " + to.name().toLowerCase(Locale.ROOT) + ".");
-        // The controlled-archive guard (no stock on hand, no open documents) is added with the inventory ledger.
+        if (to == LifecycleState.ARCHIVED) {
+            boolean hasStock = jdbc.sql("SELECT EXISTS (SELECT 1 FROM stock_balance b JOIN product_variant v ON v.id = b.variant_id WHERE v.product_id = :id AND (b.on_hand <> 0 OR b.reserved <> 0))")
+                    .param("id", id).query(Boolean.class).single();
+            if (hasStock) throw new Errors.Conflict("This product still has stock or reservations. Bring it to zero before archiving.");
+        }
         int rows = jdbc.sql("UPDATE product SET lifecycle_state = :to WHERE id = :id AND version = :v").param("to", to.name()).param("id", id).param("v", c.version()).update();
         if (rows == 0) throw new Errors.Conflict("This product was changed by someone else. Reload and try again.");
         audit.record("PRODUCT_LIFECYCLE", "product", id.toString(), null, Map.of("from", from.name(), "to", to.name()));
