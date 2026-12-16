@@ -25,10 +25,10 @@ import java.util.*;
 public class ReceivingService {
     private static final Set<String> CHARGE_KINDS = Set.of("FREIGHT", "LOADING", "INSURANCE", "CUSTOMS", "OTHER");
     private final JdbcClient jdbc; private final AccessService access; private final AuditService audit; private final EntityContext entity;
-    private final DocumentNumbers numbers; private final InventoryEngine engine; private final InventoryService inventory; private final BigDecimal overReceiptPct;
+    private final DocumentNumbers numbers; private final InventoryEngine engine; private final InventoryService inventory; private final BigDecimal overReceiptPct; private final com.abhis.retail.accounting.AccountingService accounting;
     public ReceivingService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine,
-                            InventoryService inventory, @Value("${retail.procurement.over-receipt-pct:0}") BigDecimal overReceiptPct) {
-        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.inventory = inventory; this.overReceiptPct = overReceiptPct;
+                            InventoryService inventory, com.abhis.retail.accounting.AccountingService accounting, @Value("${retail.procurement.over-receipt-pct:0}") BigDecimal overReceiptPct) {
+        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.inventory = inventory; this.overReceiptPct = overReceiptPct; this.accounting = accounting;
     }
 
     private record PoLine(UUID id, UUID variantId, BigDecimal ordered, BigDecimal received, BigDecimal unitCost) {}
@@ -171,6 +171,9 @@ public class ReceivingService {
             credit = credit.add(l.quantity().multiply(l.unitCost()).setScale(2, RoundingMode.HALF_UP));
         }
         jdbc.sql("UPDATE purchase_return SET credit_amount = :c WHERE id = :id").param("c", credit).param("id", id).update();
+        accounting.post(new com.abhis.retail.accounting.AccountingService.Entry(LocalDate.now(), in.locationId(), "PURCHASE_RETURN", id.toString(), "Return " + number, List.of(
+                com.abhis.retail.accounting.AccountingService.Line.dr(com.abhis.retail.accounting.AccountingService.PAYABLE, credit).party("SUPPLIER", in.supplierId()),
+                com.abhis.retail.accounting.AccountingService.Line.cr(com.abhis.retail.accounting.AccountingService.INVENTORY, credit))));
         audit.record("PURCHASE_RETURN", "purchase_return", id.toString(), in.locationId(), Map.of("number", number, "credit", credit.toPlainString()));
         return new ReturnOut(id, number, credit);
     }

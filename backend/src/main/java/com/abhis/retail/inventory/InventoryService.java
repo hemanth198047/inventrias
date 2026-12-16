@@ -18,8 +18,9 @@ import java.util.*;
 @Service
 public class InventoryService {
     private final JdbcClient jdbc; private final InventoryEngine engine; private final AccessService access; private final AuditService audit; private final EntityContext entity;
-    public InventoryService(JdbcClient jdbc, InventoryEngine engine, AccessService access, AuditService audit, EntityContext entity) {
-        this.jdbc = jdbc; this.engine = engine; this.access = access; this.audit = audit; this.entity = entity;
+    private final com.abhis.retail.accounting.AccountingService accounting;
+    public InventoryService(JdbcClient jdbc, InventoryEngine engine, AccessService access, AuditService audit, EntityContext entity, com.abhis.retail.accounting.AccountingService accounting) {
+        this.jdbc = jdbc; this.engine = engine; this.access = access; this.audit = audit; this.entity = entity; this.accounting = accounting;
     }
 
     @Transactional
@@ -42,16 +43,32 @@ public class InventoryService {
         }
         var posted = engine.post(new InventoryEngine.Posting(in.locationId(), in.variantId(), batchId, type, delta, in.unitCost(),
                 in.reason() == null ? null : in.reason().trim(), "MANUAL", null, null, in.idempotencyKey(), access.currentUserId(), null));
+        if (!posted.duplicate()) postStockJournal(posted.ledgerId(), type, in.locationId(), delta);
         if (!posted.duplicate()) audit.record("STOCK_" + type.name(), "stock_ledger", Long.toString(posted.ledgerId()), in.locationId(),
                 Map.of("variantId", in.variantId().toString(), "delta", delta.toPlainString(), "reason", in.reason() == null ? "" : in.reason()));
         return new PostResult(posted.ledgerId(), posted.onHand(), posted.avgCost(), posted.duplicate());
     }
+
+    /** Books the value of a manual stock movement: opening stock against equity, adjustments and write-offs against stock losses. */
+    private void postStockJournal(long ledgerId, Type type, UUID loc, BigDecimal delta) {
+        BigDecimal cost = jdbc.sql("SELECT unit_cost FROM stock_ledger WHERE id = :i").param("i", ledgerId).query(BigDecimal.class).single();
+        BigDecimal value = delta.abs().multiply(cost == null ? BigDecimal.ZERO : cost).setScale(2, java.math.RoundingMode.HALF_UP);
+        String other = type == Type.OPENING ? com.abhis.retail.accounting.AccountingService.EQUITY : com.abhis.retail.accounting.AccountingService.STOCK_LOSS;
+        var inv = com.abhis.retail.accounting.AccountingService.INVENTORY;
+        var lines = delta.signum() > 0 ? List.of(com.abhis.retail.accounting.AccountingService.Line.dr(inv, value), com.abhis.retail.accounting.AccountingService.Line.cr(other, value))
+                : List.of(com.abhis.retail.accounting.AccountingService.Line.dr(other, value), com.abhis.retail.accounting.AccountingService.Line.cr(inv, value));
+        accounting.post(new com.abhis.retail.accounting.AccountingService.Entry(java.time.LocalDate.now(), loc, "STOCK", Long.toString(ledgerId), type.name().toLowerCase() + " stock", lines));
+    }
+
+    private static final Set<String> MANUAL_REVERSIBLE = Set.of("OPENING", "ADJUSTMENT", "WRITE_OFF", "COUNT_ADJUST");
 
     @Transactional
     public PostResult reverse(long ledgerId, ReverseIn in) {
         UUID loc = jdbc.sql("SELECT location_id FROM stock_ledger WHERE id = :id AND entity_id = :e").param("id", ledgerId).param("e", entity.currentEntityId())
                 .query(UUID.class).optional().orElseThrow(() -> new Errors.NotFound("Movement not found."));
         access.requireAt("inventory.reverse", loc);
+        String t = jdbc.sql("SELECT movement_type FROM stock_ledger WHERE id = :id").param("id", ledgerId).query(String.class).single();
+        if (!MANUAL_REVERSIBLE.contains(t)) throw new Errors.Conflict("Stock moved by a sale, receipt, transfer or return is corrected from that document, not here.");
         return reverseInternal(ledgerId, in.reason(), in.idempotencyKey());
     }
 
@@ -70,6 +87,7 @@ public class InventoryService {
         if (delta.signum() > 0) engine.withdrawLayerOf(ledgerId, delta);
         var posted = engine.post(new InventoryEngine.Posting(loc, variant, batch, Type.REVERSAL, delta.negate(), delta.signum() < 0 ? cost : null,
                 reason.trim(), "REVERSAL_OF", Long.toString(ledgerId), ledgerId, idempotencyKey, access.currentUserId(), null));
+        if (!posted.duplicate() && MANUAL_REVERSIBLE.contains((String) o[3])) accounting.reverseSource("STOCK", Long.toString(ledgerId), "reversal of stock movement " + ledgerId);
         if (!posted.duplicate()) audit.record("STOCK_REVERSAL", "stock_ledger", Long.toString(posted.ledgerId()), loc, Map.of("reverses", ledgerId, "reason", reason.trim()));
         return new PostResult(posted.ledgerId(), posted.onHand(), posted.avgCost(), posted.duplicate());
     }

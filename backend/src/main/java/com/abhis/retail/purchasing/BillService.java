@@ -24,10 +24,10 @@ import java.util.*;
 public class BillService {
     private static final Set<String> METHODS = Set.of("CASH", "BANK_TRANSFER", "UPI", "CHEQUE", "OTHER");
     private final JdbcClient jdbc; private final AccessService access; private final AuditService audit; private final EntityContext entity;
-    private final DocumentNumbers numbers; private final TaxService tax; private final BigDecimal priceTolerancePct;
-    public BillService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, TaxService tax,
+    private final DocumentNumbers numbers; private final TaxService tax; private final BigDecimal priceTolerancePct; private final com.abhis.retail.accounting.AccountingService accounting;
+    public BillService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, TaxService tax, com.abhis.retail.accounting.AccountingService accounting,
                        @Value("${retail.procurement.price-tolerance-pct:2}") BigDecimal priceTolerancePct) {
-        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.tax = tax; this.priceTolerancePct = priceTolerancePct;
+        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.tax = tax; this.priceTolerancePct = priceTolerancePct; this.accounting = accounting;
     }
 
     @Transactional
@@ -102,6 +102,14 @@ public class BillService {
         if (total.signum() < 0) throw new Errors.Invalid("The bill total cannot be negative.");
         String match = anyUnmatched ? "UNMATCHED" : anyVariance ? "VARIANCE" : "MATCHED";
         jdbc.sql("UPDATE supplier_bill SET taxable=:t, tax_total=:x, total=:tot, match_status=:m WHERE id=:id").param("t", taxable).param("x", taxTot).param("tot", total).param("m", match).param("id", billId).update();
+        var A = com.abhis.retail.accounting.AccountingService.class;
+        List<com.abhis.retail.accounting.AccountingService.Line> jl = new ArrayList<>();
+        jl.add(com.abhis.retail.accounting.AccountingService.Line.dr(com.abhis.retail.accounting.AccountingService.INVENTORY, taxable.add(other)));
+        jl.add(com.abhis.retail.accounting.AccountingService.Line.dr(com.abhis.retail.accounting.AccountingService.INPUT_GST, taxTot));
+        if (round.signum() > 0) jl.add(com.abhis.retail.accounting.AccountingService.Line.dr(com.abhis.retail.accounting.AccountingService.ROUND_OFF, round));
+        if (round.signum() < 0) jl.add(com.abhis.retail.accounting.AccountingService.Line.cr(com.abhis.retail.accounting.AccountingService.ROUND_OFF, round.negate()));
+        jl.add(com.abhis.retail.accounting.AccountingService.Line.cr(com.abhis.retail.accounting.AccountingService.PAYABLE, total).party("SUPPLIER", in.supplierId()));
+        accounting.post(new com.abhis.retail.accounting.AccountingService.Entry(in.billDate(), in.locationId(), "BILL", billId.toString(), "Supplier bill " + in.supplierBillNo().trim(), jl));
         audit.record("BILL_ENTERED", "supplier_bill", billId.toString(), in.locationId(), Map.of("number", billNo, "match", match, "total", total.toPlainString()));
         return get(billId);
     }
@@ -115,6 +123,7 @@ public class BillService {
         if (((BigDecimal) b[1]).signum() > 0) throw new Errors.Conflict("This bill has payments against it and can't be cancelled.");
         if (!(b[0].equals("OPEN") || b[0].equals("DISPUTED"))) throw new Errors.Conflict("This bill can't be cancelled.");
         jdbc.sql("UPDATE supplier_bill SET status='CANCELLED', version=version+1, notes = notes || :n WHERE id=:id").param("n", "\n[cancelled: " + reason.trim() + "]").param("id", id).update();
+        accounting.reverseSource("BILL", id.toString(), "bill cancelled: " + reason.trim());
         audit.record("BILL_CANCELLED", "supplier_bill", id.toString(), null, Map.of("reason", reason.trim()));
         return get(id);
     }
@@ -153,6 +162,10 @@ public class BillService {
             jdbc.sql("UPDATE supplier_bill SET paid = :p, status = CASE WHEN :p >= total THEN 'PAID' ELSE 'PART_PAID' END, version = version + 1 WHERE id = :id").param("p", newPaid).param("id", a.billId()).update();
             jdbc.sql("INSERT INTO supplier_payment_allocation(payment_id, bill_id, amount) VALUES (:p,:b,:a)").param("p", payId).param("b", a.billId()).param("a", a.amount()).update();
         }
+        String acct = in.method().equals("CASH") ? com.abhis.retail.accounting.AccountingService.CASH : com.abhis.retail.accounting.AccountingService.BANK;
+        accounting.post(new com.abhis.retail.accounting.AccountingService.Entry(in.paidOn() == null ? LocalDate.now() : in.paidOn(), null, "SUPPLIER_PAYMENT", payId.toString(), "Payment " + payNo, List.of(
+                com.abhis.retail.accounting.AccountingService.Line.dr(com.abhis.retail.accounting.AccountingService.PAYABLE, in.amount()).party("SUPPLIER", in.supplierId()),
+                com.abhis.retail.accounting.AccountingService.Line.cr(acct, in.amount()))));
         audit.record("SUPPLIER_PAYMENT", "supplier_payment", payId.toString(), null, Map.of("number", payNo, "amount", in.amount().toPlainString(), "method", in.method()));
         return new PaymentOut(payId, payNo, in.amount(), in.method(), false);
     }

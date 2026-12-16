@@ -41,6 +41,7 @@ public class BootstrapRunner implements ApplicationRunner {
             jdbc.sql("INSERT INTO org_entity(name) VALUES (:n)").param("n", entityName).update();
             log.info("Created business record '{}'. Complete GSTIN/PAN/address under Settings.", entityName);
         }
+        jdbc.sql("SELECT seed_chart_of_accounts(id) FROM org_entity").query().listOfRows();
         if (users.anyUsers()) return;
         if (ownerPassword == null || ownerPassword.isBlank()) {
             log.warn("No users exist and BOOTSTRAP_OWNER_PASSWORD is not set. Set it and restart to create the owner account.");
