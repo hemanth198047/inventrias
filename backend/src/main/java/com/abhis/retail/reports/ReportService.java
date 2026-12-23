@@ -150,7 +150,7 @@ public class ReportService {
     }
 
     /** RFC 4180 quoting, plus a leading apostrophe on cells a spreadsheet would run as a formula. */
-    static String toCsv(List<List<String>> table) {
+    public static String toCsv(List<List<String>> table) {
         StringBuilder sb = new StringBuilder();
         for (List<String> row : table) {
             for (int i = 0; i < row.size(); i++) {
