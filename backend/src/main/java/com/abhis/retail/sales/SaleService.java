@@ -36,13 +36,13 @@ import java.util.*;
 public class SaleService {
     private static final Set<String> METHODS = Set.of("CASH", "UPI", "CARD", "CREDIT", "STORE_CREDIT");
     private final JdbcClient jdbc; private final AccessService access; private final AuditService audit; private final EntityContext entity; private final DocumentNumbers numbers;
-    private final InventoryEngine engine; private final AccountingService accounting; private final TaxService tax;
+    private final InventoryEngine engine; private final AccountingService accounting; private final TaxService tax; private final com.abhis.retail.stockops.SerialService serials;
     private final BigDecimal maxCashierDiscountPct; private final boolean roundToRupee; private final int returnWindowDays; private final String upiVpa, upiPayee;
 
-    public SaleService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine, AccountingService accounting, TaxService tax,
+    public SaleService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine, AccountingService accounting, TaxService tax, com.abhis.retail.stockops.SerialService serials,
                        @Value("${retail.pos.max-cashier-discount-pct:10}") BigDecimal maxCashierDiscountPct, @Value("${retail.pos.round-to-rupee:false}") boolean roundToRupee,
                        @Value("${retail.pos.return-window-days:30}") int returnWindowDays, @Value("${retail.pos.upi-vpa:}") String upiVpa, @Value("${retail.pos.upi-payee-name:}") String upiPayee) {
-        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.accounting = accounting; this.tax = tax;
+        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.accounting = accounting; this.tax = tax; this.serials = serials;
         this.maxCashierDiscountPct = maxCashierDiscountPct; this.roundToRupee = roundToRupee; this.returnWindowDays = returnWindowDays; this.upiVpa = upiVpa; this.upiPayee = upiPayee;
     }
 
@@ -76,7 +76,7 @@ public class SaleService {
         BigDecimal taxable = BigDecimal.ZERO, cgst = BigDecimal.ZERO, sgst = BigDecimal.ZERO, igst = BigDecimal.ZERO, cess = BigDecimal.ZERO, gross = BigDecimal.ZERO, discTotal = BigDecimal.ZERO, cogs = BigDecimal.ZERO;
         UUID saleId = UUID.randomUUID();
         // The sale row needs its totals, so lines are computed first and inserted after the header.
-        record Out(int no, UUID variant, UUID batch, BigDecimal qty, BigDecimal mrp, BigDecimal price, BigDecimal disc, BigDecimal total, TaxService.Rate rate, TaxBreakdown tb, BigDecimal cost, long ledger) {}
+        record Out(int no, UUID variant, UUID batch, BigDecimal qty, BigDecimal mrp, BigDecimal price, BigDecimal disc, BigDecimal total, TaxService.Rate rate, TaxBreakdown tb, BigDecimal cost, long ledger, List<UUID> serialIds, Integer warrantyMonths) {}
         List<Out> outs = new ArrayList<>(); int lineNo = 1, idx = 0;
         Set<UUID> seen = new HashSet<>();
         for (SaleLineIn l : in.lines()) {
@@ -87,7 +87,12 @@ public class SaleService {
                     .optional().orElseThrow(() -> new Errors.NotFound("Item not found."));
             if (!seen.add(v.variantId())) throw new Errors.Invalid(v.sku() + " appears twice; combine the quantities into one line.");
             if (!v.lifecycle().equals("ACTIVE")) throw new Errors.Conflict(v.sku() + " is " + v.lifecycle().toLowerCase(Locale.ROOT) + " and cannot be sold.");
-            if (v.tracking().equals("SERIAL")) throw new Errors.Invalid(v.sku() + " is serial-tracked; sell it by scanning its serial number.");
+            boolean serialItem = v.tracking().equals("SERIAL");
+            List<String> serialNos = l.serials() == null ? List.of() : l.serials();
+            if (serialItem) {
+                if (l.quantity().stripTrailingZeros().scale() > 0 || serialNos.size() != l.quantity().intValueExact())
+                    throw new Errors.Invalid(v.sku() + " is serial-tracked: scan exactly one serial number per unit sold.");
+            } else if (!serialNos.isEmpty()) throw new Errors.Invalid(v.sku() + " is not serial-tracked; remove the serial numbers.");
             boolean stocked = v.itemType().equals("STOCKED") || v.itemType().equals("CONSUMABLE");
             BigDecimal price = l.unitPrice() != null ? l.unitPrice() : v.price();
             if (price == null) throw new Errors.Invalid(v.sku() + " has no selling price. Set one in the catalogue or enter a price.");
@@ -106,20 +111,26 @@ public class SaleService {
             BigDecimal lineTotal = lineGross.subtract(disc);
             TaxService.Rate rate = tax.rateForVariant(v.variantId(), today);
 
-            List<Alloc> allocs = stocked ? allocate(loc, v, l.quantity(), today) : List.of(new Alloc(null, l.quantity()));
+            List<Alloc> allocs = serialItem ? List.of(new Alloc(null, l.quantity())) : stocked ? allocate(loc, v, l.quantity(), today) : List.of(new Alloc(null, l.quantity()));
             List<BigDecimal> weights = allocs.stream().map(Alloc::qty).toList();
             List<Money> totalSplit = Money.ofExact("INR", lineTotal).allocate(weights), discSplit = Money.ofExact("INR", disc).allocate(weights);
             for (int i = 0; i < allocs.size(); i++) {
                 Alloc a = allocs.get(i);
                 TaxBreakdown tb = GstCalculator.compute(totalSplit.get(i), rate.gstPct(), rate.cessPct(), intra, true);
                 BigDecimal cost = BigDecimal.ZERO; long ledger = 0;
-                if (stocked) {
+                List<UUID> sIds = List.of(); Integer warranty = null;
+                if (serialItem) {
+                    var issued = serials.issueForSale(loc, v.variantId(), serialNos, invoiceNo, in.idempotencyKey() == null ? null : in.idempotencyKey() + ":" + idx);
+                    sIds = issued.ids(); ledger = issued.ledgerId(); warranty = serials.kindOf(v.variantId()).warrantyMonths();
+                    cost = jdbc.sql("SELECT unit_cost FROM stock_ledger WHERE id = :i").param("i", ledger).query(BigDecimal.class).single();
+                    cogs = cogs.add(a.qty().multiply(cost));
+                } else if (stocked) {
                     var posted = engine.post(new Posting(loc, v.variantId(), a.batchId(), Type.SALE, a.qty().negate(), null, null, "SALE", invoiceNo, null, in.idempotencyKey() == null ? null : in.idempotencyKey() + ":" + idx, access.currentUserId(), null));
                     cost = jdbc.sql("SELECT unit_cost FROM stock_ledger WHERE id = :i").param("i", posted.ledgerId()).query(BigDecimal.class).single(); ledger = posted.ledgerId();
                     cogs = cogs.add(a.qty().multiply(cost));
                 }
                 idx++;
-                outs.add(new Out(lineNo++, v.variantId(), a.batchId(), a.qty(), v.mrp(), price, discSplit.get(i).amount(), totalSplit.get(i).amount(), rate, tb, cost, ledger));
+                outs.add(new Out(lineNo++, v.variantId(), a.batchId(), a.qty(), v.mrp(), price, discSplit.get(i).amount(), totalSplit.get(i).amount(), rate, tb, cost, ledger, sIds, warranty));
                 taxable = taxable.add(tb.taxable().amount()); cgst = cgst.add(tb.cgst().amount()); sgst = sgst.add(tb.sgst().amount()); igst = igst.add(tb.igst().amount()); cess = cess.add(tb.cess().amount());
                 gross = gross.add(totalSplit.get(i).amount()); discTotal = discTotal.add(discSplit.get(i).amount());
             }
@@ -157,11 +168,12 @@ public class SaleService {
                 .param("id", saleId).param("e", e).param("l", loc).param("s", in.shiftId()).param("n", invoiceNo).param("c", cust == null ? null : cust.id()).param("i", intra).param("t", taxable).param("cg", cgst).param("sg", sgst)
                 .param("ig", igst).param("ce", cess).param("d", discTotal).param("r", roundOff).param("tot", total).param("te", cashTendered).param("ch", change).param("u", access.currentUserId()).param("k", in.idempotencyKey()).param("no", in.notes() == null ? "" : in.notes()).update();
         for (Out o : outs) {
-            jdbc.sql("""
+            UUID lineId = jdbc.sql("""
                     INSERT INTO sale_line(sale_id, line_no, variant_id, batch_id, quantity, unit_mrp, unit_price, discount, line_total, gst_rate_pct, cess_rate_pct, taxable, cgst, sgst, igst, cess, unit_cost, ledger_id)
-                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l)""")
+                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l) RETURNING id""")
                     .param("s", saleId).param("n", o.no()).param("v", o.variant()).param("b", o.batch()).param("q", o.qty()).param("m", o.mrp()).param("p", o.price()).param("d", o.disc()).param("lt", o.total()).param("g", o.rate().gstPct()).param("c", o.rate().cessPct())
-                    .param("t", o.tb().taxable().amount()).param("cg", o.tb().cgst().amount()).param("sg", o.tb().sgst().amount()).param("ig", o.tb().igst().amount()).param("ce", o.tb().cess().amount()).param("uc", o.cost()).param("l", o.ledger() == 0 ? null : o.ledger()).update();
+                    .param("t", o.tb().taxable().amount()).param("cg", o.tb().cgst().amount()).param("sg", o.tb().sgst().amount()).param("ig", o.tb().igst().amount()).param("ce", o.tb().cess().amount()).param("uc", o.cost()).param("l", o.ledger() == 0 ? null : o.ledger()).query(UUID.class).single();
+            if (!o.serialIds().isEmpty()) serials.markSold(o.serialIds(), lineId, o.warrantyMonths());
         }
         List<Line> jl = new ArrayList<>();
         if (cashDue.signum() > 0) { jdbc.sql("INSERT INTO sale_payment(sale_id, method, amount) VALUES (:s,'CASH',:a)").param("s", saleId).param("a", cashDue).update(); jl.add(Line.dr(AccountingService.CASH, cashDue)); }
@@ -249,7 +261,13 @@ public class SaleService {
                 rTax = tb.taxable().amount(); rCg = tb.cgst().amount(); rSg = tb.sgst().amount(); rIg = tb.igst().amount(); rCe = tb.cess().amount();
             }
             long ledger = 0;
-            if (l.disposition().equals("RESTOCK") && isStocked((UUID) sl[0])) {
+            if (serials.isSerial((UUID) sl[0])) {
+                List<String> sn = l.serials() == null ? List.of() : l.serials();
+                if (l.quantity().stripTrailingZeros().scale() > 0 || sn.size() != l.quantity().intValueExact()) throw new Errors.Invalid("Scan the serial number of each unit being returned.");
+                boolean restock = l.disposition().equals("RESTOCK");
+                ledger = serials.returnUnits(loc, l.saleLineId(), (UUID) sl[0], sn, restock, cnNo, (BigDecimal) sl[18]);
+                if (restock) restockCost = restockCost.add(l.quantity().multiply((BigDecimal) sl[18]));
+            } else if (l.disposition().equals("RESTOCK") && isStocked((UUID) sl[0])) {
                 var posted = engine.post(new Posting(loc, (UUID) sl[0], (UUID) sl[1], Type.SALE_RETURN, l.quantity(), (BigDecimal) sl[18], null, "SALE_RETURN", cnNo, null, null, access.currentUserId(), null));
                 ledger = posted.ledgerId(); restockCost = restockCost.add(l.quantity().multiply((BigDecimal) sl[18]));
             }

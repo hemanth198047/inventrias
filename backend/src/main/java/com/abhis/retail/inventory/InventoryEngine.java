@@ -36,7 +36,11 @@ public class InventoryEngine {
     private record Item(String itemType, String trackingMode, boolean expiryTracked, String lifecycle, int scale) {}
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public Posted post(Posting p) {
+    public Posted post(Posting p) { return post(p, false); }
+
+    /** Serial-tracked items move only through the serial service, which passes serialAllowed = true after registering the units. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Posted post(Posting p, boolean serialAllowed) {
         UUID e = entity.currentEntityId();
         if (p.idempotencyKey() != null) {
             var existing = jdbc.sql("SELECT id, location_id, variant_id, quantity_delta FROM stock_ledger WHERE idempotency_key = :k").param("k", p.idempotencyKey())
@@ -58,7 +62,7 @@ public class InventoryEngine {
                 .optional().orElseThrow(() -> new Errors.NotFound("Item not found."));
         if (!(item.itemType().equals("STOCKED") || item.itemType().equals("CONSUMABLE"))) throw new Errors.Invalid("This item does not hold stock.");
         if ("ARCHIVED".equals(item.lifecycle())) throw new Errors.Conflict("Archived items cannot move stock.");
-        if (item.trackingMode().equals("SERIAL")) throw new Errors.Invalid("Serial-tracked items move through serial registration, not by quantity.");
+        if (item.trackingMode().equals("SERIAL") && !serialAllowed) throw new Errors.Invalid("Serial-tracked items move through serial registration, not by quantity.");
         if (p.delta().stripTrailingZeros().scale() > item.scale()) throw new Errors.Invalid("This item is counted in whole units of its base unit; fractions are not allowed (max " + item.scale() + " decimals).");
         if (item.trackingMode().equals("BATCH") && p.batchId() == null) throw new Errors.Invalid("Choose the batch for this batch-tracked item.");
         if (!item.trackingMode().equals("BATCH") && p.batchId() != null) throw new Errors.Invalid("This item is not batch-tracked.");
@@ -67,7 +71,7 @@ public class InventoryEngine {
             LocalDate expiry = jdbc.sql("SELECT expiry_date FROM batch WHERE id = :b AND variant_id = :v AND entity_id = :e").param("b", p.batchId()).param("v", p.variantId()).param("e", e)
                     .query((rs, n) -> rs.getObject(1, LocalDate.class)).optional().orElseThrow(() -> new Errors.Invalid("That batch does not belong to this item."));
             if (item.expiryTracked() && expiry == null) throw new Errors.Invalid("This item expires, so its batch needs an expiry date.");
-            if (inflow && p.type() != Type.REVERSAL && expiry != null && expiry.isBefore(LocalDate.now())) throw new Errors.Invalid("That batch has already expired and cannot be received into stock.");
+            if (inflow && (p.type() == Type.PURCHASE_RECEIPT || p.type() == Type.OPENING) && expiry != null && expiry.isBefore(LocalDate.now())) throw new Errors.Invalid("That batch has already expired and cannot be received into stock.");
         }
 
         // Lock (creating if needed) the balance row.

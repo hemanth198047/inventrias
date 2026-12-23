@@ -72,7 +72,7 @@ public class CatalogueService {
 
     private record Head(UUID categoryId, String category, UUID brandId, String brand, String name, String description, String itemType,
                         String trackingMode, boolean expiryTracked, String baseUom, String hsnSac, UUID taxClassId, String lifecycleState,
-                        String ownershipModel, Integer warrantyMonths, boolean hasVariants, int version) {}
+                        String ownershipModel, Integer warrantyMonths, String serialKind, boolean hasVariants, int version) {}
 
     public ProductDetail get(UUID id) {
         access.requireAnywhere("catalogue.read");
@@ -85,11 +85,11 @@ public class CatalogueService {
                         rs.getObject("brand_id", UUID.class), rs.getString("brand_name"), rs.getString("name"), rs.getString("description"),
                         rs.getString("item_type"), rs.getString("tracking_mode"), rs.getBoolean("expiry_tracked"), rs.getString("base_uom"),
                         rs.getString("hsn_sac"), rs.getObject("tax_class_id", UUID.class), rs.getString("lifecycle_state"),
-                        rs.getString("ownership_model"), (Integer) rs.getObject("warranty_months"), rs.getBoolean("has_variants"), rs.getInt("version")))
+                        rs.getString("ownership_model"), (Integer) rs.getObject("warranty_months"), rs.getString("serial_kind"), rs.getBoolean("has_variants"), rs.getInt("version")))
                 .optional().orElseThrow(() -> new Errors.NotFound("Product not found."));
         return new ProductDetail(id, h.name(), h.description(), h.categoryId(), h.category(), h.brandId(), h.brand(), h.itemType(),
                 h.trackingMode(), h.expiryTracked(), h.baseUom(), h.hsnSac(), h.taxClassId(), h.lifecycleState(), h.ownershipModel(),
-                h.warrantyMonths(), h.hasVariants(), loadVariants(id), h.version());
+                h.warrantyMonths(), h.serialKind(), h.hasVariants(), loadVariants(id), h.version());
     }
 
     private List<VariantOut> loadVariants(UUID productId) {
@@ -152,13 +152,13 @@ public class CatalogueService {
         UUID e = entity.currentEntityId();
         UUID pid = jdbc.sql("""
                 INSERT INTO product(entity_id, name, description, category_id, brand_id, item_type, tracking_mode, expiry_tracked,
-                                    base_uom, hsn_sac, tax_class_id, ownership_model, warranty_months, has_variants)
-                VALUES (:e, :name, :desc, :cat, :brand, :it, :tm, :ex, :uom, :hsn, :tax, :own, :war, :hv) RETURNING id""")
+                                    base_uom, hsn_sac, tax_class_id, ownership_model, warranty_months, serial_kind, has_variants)
+                VALUES (:e, :name, :desc, :cat, :brand, :it, :tm, :ex, :uom, :hsn, :tax, :own, :war, :sk, :hv) RETURNING id""")
                 .param("e", e).param("name", in.name().trim()).param("desc", in.description() == null ? "" : in.description())
                 .param("cat", in.categoryId()).param("brand", in.brandId()).param("it", in.itemType()).param("tm", in.trackingMode())
                 .param("ex", expiry).param("uom", in.baseUom()).param("hsn", blankToNull(in.hsnSac())).param("tax", in.taxClassId())
                 .param("own", in.ownershipModel() == null ? "OWNED" : in.ownershipModel()).param("war", in.warrantyMonths())
-                .param("hv", variants.size() > 1 || !axes.isEmpty()).query(UUID.class).single();
+                .param("sk", serialKindOf(in)).param("hv", variants.size() > 1 || !axes.isEmpty()).query(UUID.class).single();
         int pos = 0;
         for (UUID a : axes) jdbc.sql("INSERT INTO product_axis(product_id, attribute_id, position) VALUES (:p, :a, :pos)").param("p", pid).param("a", a).param("pos", pos++).update();
         boolean defaultAssigned = defaults == 1;
@@ -291,6 +291,13 @@ public class CatalogueService {
         }
         jdbc.sql("INSERT INTO barcode(entity_id, variant_id, code, symbology, origin, pack_quantity, is_primary) VALUES (:e, :v, :c, :s, :o, :pq, :p)")
                 .param("e", e).param("v", variantId).param("c", code).param("s", symbology).param("o", origin).param("pq", pack).param("p", primary).update();
+    }
+
+    private static String serialKindOf(ProductIn in) {
+        if (!"SERIAL".equals(in.trackingMode())) { if (in.serialKind() != null) throw new Errors.Invalid("Serial type only applies to serial-tracked items."); return null; }
+        String k = in.serialKind() == null ? "GENERIC" : in.serialKind();
+        if (!k.equals("GENERIC") && !k.equals("IMEI")) throw new Errors.Invalid("Serial type must be GENERIC or IMEI.");
+        return k;
     }
 
     private static void validateProductShape(String itemType, String tracking, boolean expiry, String ownership, Integer warranty) {

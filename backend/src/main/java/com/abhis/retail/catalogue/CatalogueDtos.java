@@ -20,7 +20,7 @@ public final class CatalogueDtos {
     public record ProductIn(@NotBlank @Size(max = 200) String name, @Size(max = 2000) String description,
                             UUID categoryId, UUID brandId, @NotBlank String itemType, @NotBlank String trackingMode,
                             Boolean expiryTracked, @NotBlank String baseUom, String hsnSac, UUID taxClassId,
-                            String ownershipModel, Integer warrantyMonths, List<UUID> axisAttributeIds,
+                            String ownershipModel, Integer warrantyMonths, String serialKind, List<UUID> axisAttributeIds,
                             @NotEmpty @Valid List<VariantIn> variants) {}
     /** itemType, trackingMode, expiry and base unit are fixed at creation: they cannot change once stock can exist. */
     public record ProductUpdate(@NotBlank @Size(max = 200) String name, @Size(max = 2000) String description,
@@ -39,7 +39,7 @@ public final class CatalogueDtos {
                              List<AttrOut> attributes, List<BarcodeOut> barcodes, int version) {}
     public record ProductDetail(UUID id, String name, String description, UUID categoryId, String category, UUID brandId, String brand,
                                 String itemType, String trackingMode, boolean expiryTracked, String baseUom, String hsnSac,
-                                UUID taxClassId, String lifecycleState, String ownershipModel, Integer warrantyMonths,
+                                UUID taxClassId, String lifecycleState, String ownershipModel, Integer warrantyMonths, String serialKind,
                                 boolean hasVariants, List<VariantOut> variants, int version) {}
     public record LookupHit(UUID variantId, UUID productId, String name, String variantName, String sku, String matchedBy,
                             BigDecimal packQuantity, String lifecycleState, String trackingMode, boolean expiryTracked,
