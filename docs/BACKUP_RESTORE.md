@@ -1,0 +1,2 @@
+# Backup and restore
+`scripts/backup.sh` writes a compressed pg_dump plus a sha256 file. `scripts/verify-backup.sh` checks the checksum, restores into a scratch database, and confirms migrations applied, journal entries balance, and the stock ledger matches balances. `scripts/restore.sh` restores into a target database. Verified once on Linux: a 280 KB dump restored with 13 migration rows, 0 unbalanced entries, 0 ledger mismatches; a tampered dump was rejected. Windows `.bat` variants only start/stop and are untested. Keep copies off the machine and test a restore regularly.

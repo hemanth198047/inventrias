@@ -1,31 +1,25 @@
 # Session handoff
-
-_Last updated: 2026-12-15. Update this at the end of every working session._
+_Last updated: 2026-12-23. Update at the end of every working session._
 
 ## Where things are
-Project root: `/mnt/user-data/outputs/retail-platform` (git repo; commit after every slice). The sandbox was reset once and lost work; only this folder is durable.
+Project root `/mnt/user-data/outputs/retail-platform` (git repo). Only this folder is durable. **Uncommitted work:** `frontend/`, `infra/`, `scripts/*.sh|*.bat`, `.env.example`, `README.md`, `docs/*`, and the backend changes since the Phase 9 commit (two-step sign-in V13, user administration + session guard V14, CSV import, tests). An automatic safety check once blocked a commit of the infra files; commit only when the owner asks for it explicitly.
 
-## Build and test (all commands actually used)
+## Build and test (commands actually used)
 ```
-pg_ctlcluster 16 main start   # then: su postgres -c "psql -qc \"ALTER USER postgres PASSWORD 'postgres'\""
-cd backend
-mvn -B test                                                            # unit tests (core library)
-mvn -B test-compile failsafe:integration-test failsafe:verify          # integration tests vs real PostgreSQL (TEST_PG_URL/USER/PASSWORD)
+pg_ctlcluster 16 main start        # PGPASSWORD=postgres, user postgres
+cd backend && TEST_PG_URL=jdbc:postgresql://localhost:5432/ TEST_PG_USER=postgres TEST_PG_PASSWORD=postgres \
+  mvn -B test-compile surefire:test failsafe:integration-test failsafe:verify
+# frontend: the output mount has no symlink support, so install/build in a scratch copy:
+mkdir /home/claude/fe && cp -r frontend/. /home/claude/fe && cd /home/claude/fe && npm install && npx tsc --noEmit && npx vitest run && npx vite build
+# run for a browser check: java -jar backend/target/*.jar with DB_URL/DB_USER/DB_PASSWORD, BOOTSTRAP_OWNER_PASSWORD (must not contain "owner"),
+#   MFA_ENCRYPTION_KEY, SPRING_PROFILES_ACTIVE=demo ; then `npx vite` in the scratch copy (proxies /api to :8080). Headless Chrome is at /usr/bin/google-chrome (playwright for Python is installed).
 ```
+Run scripts with `bash scripts/x.sh` (mount is noexec).
 
-## Done and verified (real runs)
-| Slice | Content | Evidence |
-|---|---|---|
-| Core library | Money, quantity/UoM, GST arithmetic, GTIN/IMEI, access policy, password policy | 37 unit tests |
-| Phase 1 | Org/locations/users/roles/permissions, audit (append-only), catalogue, barcodes, auth+CSRF+lockout | SchemaIT 16, ApiIT 13 |
-| Phase 2 | Inventory ledger, balances, FIFO layers + weighted average, reservations, reversals, batches/expiry | InventoryIT 12 (incl. 24-thread last-unit test; removing the row lock makes it fail) |
-| Phase 3 | Suppliers, POs, goods receipt with landed cost, 3-way bill matching, payments, supplier returns, payables | ProcurementIT 11 (incl. concurrent double-payment) |
+## State
+Backend: phases 1–9 plus two-step sign-in, user administration, session guard, CSV import. Last full run: 51 unit + 139 integration, 0 failures. Frontend: sign-in (with 2-step), forced password change, My account, counter, returns, dashboard, catalogue (create/activate/edit details, variants, barcodes and prices), tables (restaurant, flag-gated), loyalty redeem/adjust, books (P&L, trial balance, expenses), offers and loyalty, reports (schedule/run/CSV), labels (ZPL), import, stock, purchasing, transfers/counts, buyer, setup (tills/suppliers/customers), users, admin. 32 frontend tests pass; build OK; main flows verified in headless Chrome.
 
-## Not done yet
-See `KNOWN_LIMITATIONS.md` (to be written) and the task list. Frontend must be rebuilt (lost in the reset); POS, tills, accounting, pricing/loyalty, CRM, reports, labels, mobile apps, omnichannel, migration, KOT, docs.
-
-## Decisions to remember
-- Spring Boot 4.1.3, JdbcClient (no JPA), session cookie + CSRF, deny-by-default permissions re-read per request.
-- Catalogue is central: read at any location, write needs all-location grant.
-- Rates are data (`tax_rule` with source), never constants; items without a tax class are refused on tax documents.
-- Optimistic locking: tables with `touch_updated_at` trigger bump `version` on every UPDATE (so clients must send the latest version they read).
+## Next
+1. Commit when asked.
+2. Remaining screens: edit products, promotions/loyalty, labels, report schedules, restaurant, accounting views.
+3. Official-source check of GST rules and the BillMaxo comparison; performance measurements; Docker image build; Windows scripts; committed browser tests; offline mode in a real browser.

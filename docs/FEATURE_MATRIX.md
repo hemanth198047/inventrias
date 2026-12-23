@@ -1,0 +1,27 @@
+# Feature matrix
+Status words: **Built+tested** (automated backend tests exist and passed), **Built, UI not browser-tested**, **Sandbox** (works, no live provider), **Not built**.
+
+| Area | Capability | Status |
+|---|---|---|
+| Foundation | Users, roles, per-location permissions, audit log, lockout, CSRF | Built+tested |
+| Catalogue | Products, variants, barcodes, categories/brands/units, HSN, tax classes | Built+tested; catalogue screen is read-only |
+| Inventory | Ledger, balances, FIFO + average cost, batches/expiry, reservations, reversals, reconciliation view | Built+tested |
+| Purchasing | Suppliers, PO approve/receive, landed cost, 3-way bill match, payments, returns | Built+tested; UI covers PO create/approve/receive only |
+| POS | Shifts, blind close, split tender, price/discount rules, returns, serials, UPI manual confirmation | Built+tested; counter UI not browser-tested |
+| Accounting | Double-entry journal, COA, exports | Built+tested; no financial statements screen |
+| Stock ops | Transfers, blind counts, repack, BOM, serial lookup | Built+tested |
+| Pricing/loyalty | Promotions, points earn/redeem/reverse | Built+tested; Offers and loyalty screen (create/turn off offers, view points, redeem, adjust) |
+| Comms | Consent, DLT flag, dedupe, queue | Sandbox only |
+| Reports | Scheduled CSV (sales, valuation, low stock) | Built+tested |
+| Labels | ZPL 50x25 | Built+tested; Labels screen renders and downloads ZPL (not tried on a printer) |
+| Insights | Owner, executive, buyer views | Built+tested |
+| Integrations | Signed webhooks, channel orders, stock-push log | Sandbox |
+| Offline POS | Client queue + idempotent sync + exceptions | Built+tested (server); queue unit-tested |
+| Restaurant | Tables, KOT, kitchen board | Built+tested; Tables screen (orders, kitchen status, billing) when the feature flag is on; checked once in headless Chrome |
+| Security | Session auth, BCrypt, CSRF, deny-by-default | Built+tested |
+| Security | MFA/TOTP, recovery codes, admin reset | Built+tested (browser-checked) |
+| Security | User administration, roles per location, session guard | Built+tested; Users screen |
+| Migration | Product, barcode and opening-stock CSV import | Built+tested; other data not importable |
+| Returns | Credit notes with refund by cash/UPI/card/store credit | Built+tested; Returns screen |
+| Setup | Tills, suppliers, customers, product creation | Screens built |
+| Receipts | Browser print | Built (window.print); no thermal-printer driver |
