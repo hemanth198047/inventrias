@@ -26,7 +26,7 @@ public final class SalesDtos {
     public record ShiftOut(UUID id, UUID tillId, String tillCode, UUID locationId, String status, Instant openedAt, BigDecimal openingFloat, BigDecimal cashSales,
                            BigDecimal cashRefunds, BigDecimal receipts, BigDecimal payIn, BigDecimal payOut, BigDecimal expectedCash, BigDecimal countedCash, BigDecimal variance) {}
 
-    public record SaleLineIn(@NotNull UUID variantId, @NotNull BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountAmount, BigDecimal discountPct, java.util.List<String> serials) {}
+    public record SaleLineIn(@NotNull UUID variantId, @NotNull BigDecimal quantity, BigDecimal unitPrice, BigDecimal discountAmount, BigDecimal discountPct, java.util.List<String> serials, UUID promotionId) {}
     public record PaymentIn(@NotBlank String method, @NotNull BigDecimal amount, String reference) {}
     public record SaleIn(@NotNull UUID shiftId, UUID customerId, @NotEmpty @Valid List<SaleLineIn> lines, @NotEmpty @Valid List<PaymentIn> payments,
                          @Size(max = 80) String idempotencyKey, String notes) {}

@@ -36,13 +36,13 @@ import java.util.*;
 public class SaleService {
     private static final Set<String> METHODS = Set.of("CASH", "UPI", "CARD", "CREDIT", "STORE_CREDIT");
     private final JdbcClient jdbc; private final AccessService access; private final AuditService audit; private final EntityContext entity; private final DocumentNumbers numbers;
-    private final InventoryEngine engine; private final AccountingService accounting; private final TaxService tax; private final com.abhis.retail.stockops.SerialService serials;
+    private final InventoryEngine engine; private final AccountingService accounting; private final TaxService tax; private final com.abhis.retail.stockops.SerialService serials; private final com.abhis.retail.pricing.PricingService pricing; private final com.abhis.retail.loyalty.LoyaltyService loyalty;
     private final BigDecimal maxCashierDiscountPct; private final boolean roundToRupee; private final int returnWindowDays; private final String upiVpa, upiPayee;
 
-    public SaleService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine, AccountingService accounting, TaxService tax, com.abhis.retail.stockops.SerialService serials,
+    public SaleService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine, AccountingService accounting, TaxService tax, com.abhis.retail.stockops.SerialService serials, com.abhis.retail.pricing.PricingService pricing, com.abhis.retail.loyalty.LoyaltyService loyalty,
                        @Value("${retail.pos.max-cashier-discount-pct:10}") BigDecimal maxCashierDiscountPct, @Value("${retail.pos.round-to-rupee:false}") boolean roundToRupee,
                        @Value("${retail.pos.return-window-days:30}") int returnWindowDays, @Value("${retail.pos.upi-vpa:}") String upiVpa, @Value("${retail.pos.upi-payee-name:}") String upiPayee) {
-        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.accounting = accounting; this.tax = tax; this.serials = serials;
+        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.accounting = accounting; this.tax = tax; this.serials = serials; this.pricing = pricing; this.loyalty = loyalty;
         this.maxCashierDiscountPct = maxCashierDiscountPct; this.roundToRupee = roundToRupee; this.returnWindowDays = returnWindowDays; this.upiVpa = upiVpa; this.upiPayee = upiPayee;
     }
 
@@ -76,7 +76,7 @@ public class SaleService {
         BigDecimal taxable = BigDecimal.ZERO, cgst = BigDecimal.ZERO, sgst = BigDecimal.ZERO, igst = BigDecimal.ZERO, cess = BigDecimal.ZERO, gross = BigDecimal.ZERO, discTotal = BigDecimal.ZERO, cogs = BigDecimal.ZERO;
         UUID saleId = UUID.randomUUID();
         // The sale row needs its totals, so lines are computed first and inserted after the header.
-        record Out(int no, UUID variant, UUID batch, BigDecimal qty, BigDecimal mrp, BigDecimal price, BigDecimal disc, BigDecimal total, TaxService.Rate rate, TaxBreakdown tb, BigDecimal cost, long ledger, List<UUID> serialIds, Integer warrantyMonths) {}
+        record Out(int no, UUID variant, UUID batch, BigDecimal qty, BigDecimal mrp, BigDecimal price, BigDecimal disc, BigDecimal total, TaxService.Rate rate, TaxBreakdown tb, BigDecimal cost, long ledger, List<UUID> serialIds, Integer warrantyMonths, UUID promotionId) {}
         List<Out> outs = new ArrayList<>(); int lineNo = 1, idx = 0;
         Set<UUID> seen = new HashSet<>();
         for (SaleLineIn l : in.lines()) {
@@ -104,10 +104,15 @@ public class SaleService {
             BigDecimal lineGross = l.quantity().multiply(price).setScale(2, RoundingMode.HALF_UP);
             BigDecimal disc = BigDecimal.ZERO;
             if (l.discountAmount() != null && l.discountPct() != null) throw new Errors.Invalid("Give a discount amount or a percentage, not both.");
+            boolean promoDiscount = false;
+            if (l.promotionId() != null) {
+                if (l.discountAmount() != null || l.discountPct() != null) throw new Errors.Invalid("A promotion and a manual discount cannot be combined on one line.");
+                disc = pricing.discountForSale(l.promotionId(), loc, v.variantId(), l.quantity(), lineGross, today); promoDiscount = true;
+            }
             if (l.discountAmount() != null) { if (l.discountAmount().signum() < 0 || l.discountAmount().stripTrailingZeros().scale() > 2) throw new Errors.Invalid("Discount must be zero or more with at most 2 decimals."); disc = l.discountAmount(); }
             if (l.discountPct() != null) { if (l.discountPct().signum() < 0 || l.discountPct().compareTo(BigDecimal.valueOf(100)) > 0) throw new Errors.Invalid("Discount percentage must be between 0 and 100."); disc = lineGross.multiply(l.discountPct()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP); }
             if (disc.compareTo(lineGross) > 0) throw new Errors.Invalid("The discount is more than the line value.");
-            if (lineGross.signum() > 0 && disc.multiply(BigDecimal.valueOf(100)).compareTo(lineGross.multiply(maxCashierDiscountPct)) > 0) access.requireAt("sale.discount_override", loc);
+            if (!promoDiscount && lineGross.signum() > 0 && disc.multiply(BigDecimal.valueOf(100)).compareTo(lineGross.multiply(maxCashierDiscountPct)) > 0) access.requireAt("sale.discount_override", loc);
             BigDecimal lineTotal = lineGross.subtract(disc);
             TaxService.Rate rate = tax.rateForVariant(v.variantId(), today);
 
@@ -130,7 +135,7 @@ public class SaleService {
                     cogs = cogs.add(a.qty().multiply(cost));
                 }
                 idx++;
-                outs.add(new Out(lineNo++, v.variantId(), a.batchId(), a.qty(), v.mrp(), price, discSplit.get(i).amount(), totalSplit.get(i).amount(), rate, tb, cost, ledger, sIds, warranty));
+                outs.add(new Out(lineNo++, v.variantId(), a.batchId(), a.qty(), v.mrp(), price, discSplit.get(i).amount(), totalSplit.get(i).amount(), rate, tb, cost, ledger, sIds, warranty, l.promotionId()));
                 taxable = taxable.add(tb.taxable().amount()); cgst = cgst.add(tb.cgst().amount()); sgst = sgst.add(tb.sgst().amount()); igst = igst.add(tb.igst().amount()); cess = cess.add(tb.cess().amount());
                 gross = gross.add(totalSplit.get(i).amount()); discTotal = discTotal.add(discSplit.get(i).amount());
             }
@@ -169,10 +174,10 @@ public class SaleService {
                 .param("ig", igst).param("ce", cess).param("d", discTotal).param("r", roundOff).param("tot", total).param("te", cashTendered).param("ch", change).param("u", access.currentUserId()).param("k", in.idempotencyKey()).param("no", in.notes() == null ? "" : in.notes()).update();
         for (Out o : outs) {
             UUID lineId = jdbc.sql("""
-                    INSERT INTO sale_line(sale_id, line_no, variant_id, batch_id, quantity, unit_mrp, unit_price, discount, line_total, gst_rate_pct, cess_rate_pct, taxable, cgst, sgst, igst, cess, unit_cost, ledger_id)
-                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l) RETURNING id""")
+                    INSERT INTO sale_line(sale_id, line_no, variant_id, batch_id, quantity, unit_mrp, unit_price, discount, line_total, gst_rate_pct, cess_rate_pct, taxable, cgst, sgst, igst, cess, unit_cost, ledger_id, promotion_id)
+                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l,:pr) RETURNING id""")
                     .param("s", saleId).param("n", o.no()).param("v", o.variant()).param("b", o.batch()).param("q", o.qty()).param("m", o.mrp()).param("p", o.price()).param("d", o.disc()).param("lt", o.total()).param("g", o.rate().gstPct()).param("c", o.rate().cessPct())
-                    .param("t", o.tb().taxable().amount()).param("cg", o.tb().cgst().amount()).param("sg", o.tb().sgst().amount()).param("ig", o.tb().igst().amount()).param("ce", o.tb().cess().amount()).param("uc", o.cost()).param("l", o.ledger() == 0 ? null : o.ledger()).query(UUID.class).single();
+                    .param("t", o.tb().taxable().amount()).param("cg", o.tb().cgst().amount()).param("sg", o.tb().sgst().amount()).param("ig", o.tb().igst().amount()).param("ce", o.tb().cess().amount()).param("uc", o.cost()).param("l", o.ledger() == 0 ? null : o.ledger()).param("pr", o.promotionId()).query(UUID.class).single();
             if (!o.serialIds().isEmpty()) serials.markSold(o.serialIds(), lineId, o.warrantyMonths());
         }
         List<Line> jl = new ArrayList<>();
@@ -194,6 +199,7 @@ public class SaleService {
         accounting.post(new AccountingService.Entry(today, loc, "SALE", saleId.toString(), "Sale " + invoiceNo, jl));
         BigDecimal cogsR = cogs.setScale(2, RoundingMode.HALF_UP);
         accounting.post(new AccountingService.Entry(today, loc, "SALE", saleId.toString(), "Cost of sale " + invoiceNo, List.of(Line.dr(AccountingService.COGS, cogsR), Line.cr(AccountingService.INVENTORY, cogsR))));
+        loyalty.earnForSale(saleId, cust == null ? null : cust.id());
         audit.record("SALE_COMPLETED", "sale", saleId.toString(), loc, Map.of("invoice", invoiceNo, "total", total.toPlainString(), "lines", outs.size()));
         return get(saleId);
     }
@@ -294,6 +300,7 @@ public class SaleService {
         accounting.post(new AccountingService.Entry(LocalDate.now(), loc, "SALE_RETURN", retId.toString(), "Return " + cnNo + " against " + s[4], jl));
         BigDecimal rc = restockCost.setScale(2, RoundingMode.HALF_UP);
         accounting.post(new AccountingService.Entry(LocalDate.now(), loc, "SALE_RETURN", retId.toString(), "Stock back for " + cnNo, List.of(Line.dr(AccountingService.INVENTORY, rc), Line.cr(AccountingService.COGS, rc))));
+        loyalty.reverseForReturn(in.saleId(), customerId, total, cnNo);
         audit.record("SALE_RETURN", "sale_return", retId.toString(), loc, Map.of("creditNote", cnNo, "total", total.toPlainString(), "method", method));
         return new ReturnOut(retId, cnNo, total, method);
     }
