@@ -55,6 +55,17 @@ public class GlobalExceptionHandler {
         return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Rule violated", "That change breaks a data rule and was not saved.");
     }
 
+    /** Client mistakes in the HTTP request itself are the client's, not a server fault: never report them as 500. */
+    @ExceptionHandler(org.springframework.web.servlet.resource.NoResourceFoundException.class)
+    ProblemDetail noRoute(org.springframework.web.servlet.resource.NoResourceFoundException e) { return problem(HttpStatus.NOT_FOUND, "Not found", "There is nothing at that address."); }
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    ProblemDetail wrongMethod(org.springframework.web.HttpRequestMethodNotSupportedException e) { return problem(HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed", "That address does not accept this kind of request."); }
+    @ExceptionHandler(org.springframework.web.HttpMediaTypeNotSupportedException.class)
+    ProblemDetail wrongMedia(org.springframework.web.HttpMediaTypeNotSupportedException e) { return problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "Unsupported content type", "Send the request as JSON."); }
+    @ExceptionHandler({org.springframework.http.converter.HttpMessageNotReadableException.class, org.springframework.web.bind.MissingServletRequestParameterException.class,
+                       org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class, org.springframework.web.bind.MissingRequestHeaderException.class})
+    ProblemDetail malformed(Exception e) { return problem(HttpStatus.BAD_REQUEST, "Request could not be read", "The request is missing something or is not in the expected format."); }
+
     @ExceptionHandler(Exception.class)
     ProblemDetail unexpected(Exception e) {
         log.error("Unhandled error", e);

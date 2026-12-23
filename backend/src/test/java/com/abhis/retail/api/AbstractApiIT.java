@@ -29,9 +29,17 @@ abstract class AbstractApiIT {
     protected static final String OWNER_PW = "Correct-Horse-9-Battery";
     protected static final String SHOP_PW = "Another-Long-Pass-77";
 
+    private static boolean dbCreated;
+
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) throws Exception {
-        try (Connection c = DriverManager.getConnection(PG + "postgres", PG_USER, PG_PASS); Statement s = c.createStatement()) { s.execute("CREATE DATABASE " + DB); }
+        // Called once per distinct Spring context (e.g. a test with a feature flag on); the database is created once per JVM and shared.
+        synchronized (AbstractApiIT.class) {
+            if (!dbCreated) {
+                try (Connection c = DriverManager.getConnection(PG + "postgres", PG_USER, PG_PASS); Statement s = c.createStatement()) { s.execute("CREATE DATABASE " + DB); }
+                dbCreated = true;
+            }
+        }
         r.add("spring.datasource.url", () -> PG + DB);
         r.add("spring.datasource.username", () -> PG_USER);
         r.add("spring.datasource.password", () -> PG_PASS);
