@@ -1,0 +1,2 @@
+# inventrias
+Inventory Management System
