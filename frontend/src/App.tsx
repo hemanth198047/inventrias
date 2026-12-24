@@ -12,6 +12,7 @@ import BuyerPage from './pages/Buyer';
 import AdminPage from './pages/Admin';
 import SetupPage from './pages/Setup';
 import ReturnsPage from './pages/Returns';
+import InvoicesPage from './pages/Invoices';
 import AccountPage from './pages/Account';
 import ImportPage from './pages/Import';
 import UsersPage from './pages/Users';
@@ -24,6 +25,7 @@ const NAV: { to: string; label: string; perm: string }[] = [
   { to: '/', label: 'Dashboard', perm: 'insights.owner' },
   { to: '/pos', label: 'Counter', perm: 'sale.create' },
   { to: '/tables', label: 'Tables', perm: 'kot.use|kot.kitchen|kot.manage' },
+  { to: '/invoices', label: 'Invoices', perm: 'sale.read' },
   { to: '/returns', label: 'Returns', perm: 'sale.return' },
   { to: '/catalogue', label: 'Catalogue', perm: 'catalogue.read' },
   { to: '/stock', label: 'Stock', perm: 'inventory.read' },
@@ -63,6 +65,7 @@ export default function App() {
           <Route path="/tables" element={<TablesPage />} />
           <Route path="/account" element={<AccountPage />} />
           <Route path="/returns" element={<ReturnsPage />} />
+          <Route path="/invoices" element={<InvoicesPage />} />
           <Route path="/catalogue" element={<CataloguePage />} />
           <Route path="/stock" element={<StockPage />} />
           <Route path="/stock-ops" element={<StockOpsPage />} />

@@ -38,5 +38,12 @@ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
   @page { margin: 4mm; }
   /* When an invoice is on screen, print only the invoice (sized for 80 mm paper). */
   main:has(> .receipt-sheet) > :not(.receipt-sheet) { display:none !important; }
+  main:has(> .a4-sheet) > :not(.a4-sheet) { display:none !important; }
+  .a4-sheet { font-size:12px; } .a4-sheet .card { box-shadow:none; }
+  @page { size:auto; }
   .receipt-sheet { padding:0; box-shadow:none; } .receipt-sheet header h2 { font-size:1rem; } .receipt-sheet .receipt { font-size:11px; width:80mm; margin:0; }
 }
+
+.invoice-head { display:flex; justify-content:space-between; gap:2rem; margin-bottom:1rem; } .invoice-meta { text-align:right; }
+.invoice-to { margin:.5rem 0 1rem; } .invoice-totals { max-width:22rem; margin-left:auto; } .invoice-totals td:last-child, .invoice-totals th:last-child { text-align:right; }
+.credit-note { margin:.5rem 0 1rem; }

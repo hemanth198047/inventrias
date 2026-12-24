@@ -39,9 +39,9 @@ await step('sign in as owner', async () => {
   await page.goto(BASE); await page.fill('input[autocomplete=username]', USER); await page.fill('input[type=password]', PASSWORD); await page.click('button.primary');
   await page.waitForSelector('nav', { timeout: 15000 });
 });
-await step('Import page shows all seven tabs', async () => {
+await step('Import page shows all eight tabs', async () => {
   await page.goto(BASE + '/import'); await page.waitForSelector('h1');
-  for (const t of ['Products', 'Customers', 'Suppliers', 'Opening stock', 'Customer balances', 'Supplier balances', 'Sales history'])
+  for (const t of ['Products', 'Customers', 'Suppliers', 'Opening stock', 'Customer balances', 'Supplier balances', 'Points & store credit', 'Sales history'])
     ok(await page.locator(`button:has-text("${t}")`).count() > 0, `tab ${t} missing`);
 });
 await step('customer opening balance: check, then import, then it shows as owed', async () => {
@@ -93,6 +93,35 @@ await step('table shows two bills and Bill 2 holds the split item', async () => 
 await step('move a bill to another table', async () => {
   await page.locator('select').last().selectOption({ label: `Table FB${ts.slice(-4)}` });
   await page.click('button:has-text("Move order")'); await page.waitForSelector('text=Order is now on table');
+});
+let invCust, invNo, tillShift;
+await step('invoices: a credit sale is found by customer name and opens as a full invoice', async () => {
+  const tax = (await api('GET', '/api/catalogue/tax-classes'))[0].id;
+  const sku = `INVQ${ts}`;
+  const pr = await api('POST', '/api/catalogue/products', { name: sku, itemType: 'NON_STOCKED', trackingMode: 'NONE', baseUom: 'PCS', taxClassId: tax, hsnSac: '1006', variants: [{ sku, standardMrp: 100, standardSellingPrice: 100, isDefault: true }] });
+  await api('POST', `/api/catalogue/products/${pr.id}/lifecycle`, { to: 'ACTIVE', version: pr.version });
+  const till = await api('POST', '/api/sales/tills', { locationId: main.id, code: `IV${ts.slice(-5)}`, name: 'Invoice flow till' });
+  const sh = await api('POST', '/api/sales/shifts', { tillId: till.id, openingFloat: 0 }); tillShift = sh.id;
+  invCust = await api('POST', '/api/sales/customers', { name: `Quokka Stores ${ts}`, phone: `+9198${ts}77`, creditLimit: 5000, address: '9 Test Street, Bengaluru' });
+  const sale = await api('POST', '/api/sales/invoices', { shiftId: sh.id, customerId: invCust.id, lines: [{ variantId: pr.variants[0].id, quantity: 3 }], payments: [{ method: 'CREDIT', amount: 300 }] });
+  invNo = sale.invoiceNo;
+  await page.goto(BASE + '/invoices'); await page.waitForSelector('h1');
+  await page.fill('input[placeholder="INV/26-27/000075"]', `Quokka Stores ${ts}`); await page.click('button:has-text("Search")');
+  await page.waitForSelector(`button[aria-label="Open ${invNo}"]`); await page.click(`button[aria-label="Open ${invNo}"]`);
+  await page.waitForSelector('text=Bill to');
+  const t = await page.innerText('main');
+  for (const needle of [invNo, `Quokka Stores ${ts}`, '9 Test Street, Bengaluru', 'HSN/SAC', 'Three hundred rupees only', 'On credit', 'left on credit'])
+    ok(t.includes(needle), `invoice sheet is missing "${needle}"`);
+});
+await step('invoices: collect part of the dues in cash and see the balance fall', async () => {
+  await page.fill('input[placeholder="300"]', '120');
+  await page.locator('select').filter({ hasText: 'Choose' }).last().selectOption({ index: 1 });
+  await page.click('button:has-text("Record payment")'); await page.waitForSelector('text=recorded for');
+  await page.waitForFunction(() => document.querySelector('main').innerText.includes('owes') && document.querySelector('main').innerText.includes('180.00'), null, { timeout: 8000 });
+});
+await step('invoices: the 80 mm copy shows the till layout', async () => {
+  await page.evaluate(() => { window.print = () => {}; });
+  await page.click('button:has-text("Print 80 mm copy")'); await page.waitForSelector(`pre[aria-label="Till copy of ${invNo}"]`);
 });
 await step('no page errors or server errors during the run', async () => { ok(bad.length === 0, bad.join(' | ')); });
 

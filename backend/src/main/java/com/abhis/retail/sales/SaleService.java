@@ -358,20 +358,52 @@ public class SaleService {
                 .param("l", locationId).query((rs, n) -> new Seller(rs.getString(2), rs.getString(1), rs.getString(3), rs.getString(4), rs.getString(5))).optional().orElse(null);
     }
 
+    static String statusOf(BigDecimal total, BigDecimal returned, BigDecimal onCredit) {
+        if (returned.signum() > 0 && returned.compareTo(total) >= 0) return "RETURNED";
+        if (returned.signum() > 0) return "PART_RETURNED";
+        return onCredit.signum() > 0 ? "ON_CREDIT" : "PAID";
+    }
+
+    /** The invoice as the invoice screen prints it: recipient, credit notes with proportional tax, and credit left open. */
+    public InvoiceDocument document(UUID id) {
+        SaleOut sale = get(id);   // checks sale.read at the sale's location
+        Recipient to = sale.customerId() == null ? null : jdbc.sql("SELECT name, phone, gstin, state_code, address FROM customer WHERE id = :c AND entity_id = :e").param("c", sale.customerId()).param("e", entity.currentEntityId())
+                .query((rs, n) -> new Recipient(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5))).optional().orElse(null);
+        List<CreditNoteOut> notes = new ArrayList<>();
+        var heads = jdbc.sql("SELECT id, credit_note_no, returned_at, reason, refund_method, total FROM sale_return WHERE sale_id = :s ORDER BY returned_at, id").param("s", id)
+                .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getString(4), rs.getString(5), rs.getBigDecimal(6)}).list();
+        BigDecimal returned = BigDecimal.ZERO;
+        for (Object[] h : heads) {
+            var lines = jdbc.sql("SELECT v.sku::text, p.name, sl.hsn_sac, sl.gst_rate_pct, rl.quantity, rl.total, sl.taxable, sl.line_total FROM sale_return_line rl JOIN sale_line sl ON sl.id = rl.sale_line_id JOIN product_variant v ON v.id = sl.variant_id JOIN product p ON p.id = v.product_id WHERE rl.return_id = :r ORDER BY sl.line_no")
+                    .param("r", h[0]).query((rs, n) -> {
+                        BigDecimal tot = rs.getBigDecimal(6), lineTaxable = rs.getBigDecimal(7), lineTotal = rs.getBigDecimal(8);
+                        BigDecimal taxable = lineTotal.signum() == 0 ? BigDecimal.ZERO : tot.multiply(lineTaxable).divide(lineTotal, 2, RoundingMode.HALF_UP);
+                        return new CreditNoteLine(rs.getString(1), rs.getString(2), rs.getString(3), rs.getBigDecimal(4), rs.getBigDecimal(5), taxable, tot.subtract(taxable), tot); }).list();
+            BigDecimal tot = (BigDecimal) h[5], tx = lines.stream().map(CreditNoteLine::taxable).reduce(BigDecimal.ZERO, BigDecimal::add);
+            notes.add(new CreditNoteOut((UUID) h[0], (String) h[1], (Instant) h[2], (String) h[3], (String) h[4], tx, tot.subtract(tx), tot, lines));
+            returned = returned.add(tot);
+        }
+        BigDecimal onCredit = sale.payments().stream().filter(p -> "CREDIT".equals(p.method())).map(SalePaymentOut::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        return new InvoiceDocument(sale, to, notes, onCredit, returned, statusOf(sale.total(), returned, onCredit));
+    }
+
     public Page<SaleSummary> list(String q, UUID customerId, LocalDate from, LocalDate to, int limit, int offset) {
         AccessPolicy.Scope scope = access.policy().scopeFor("sale.read");
         if (scope.isEmpty()) throw new AccessDeniedException("missing sale.read");
         int lim = Math.max(1, Math.min(limit, 100)), off = Math.max(0, offset);
         StringBuilder w = new StringBuilder(" WHERE s.entity_id = :e"); Map<String, Object> m = new HashMap<>(); m.put("e", entity.currentEntityId());
         if (!scope.allLocations()) { w.append(" AND s.location_id IN (:locs)"); m.put("locs", scope.locations()); }
-        if (q != null && !q.isBlank()) { w.append(" AND s.invoice_no ILIKE :q ESCAPE '\\'"); m.put("q", "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"); }
+        if (q != null && !q.isBlank()) { w.append(" AND (s.invoice_no ILIKE :q ESCAPE '\\' OR c.name ILIKE :q ESCAPE '\\' OR c.phone ILIKE :q ESCAPE '\\')"); m.put("q", "%" + q.trim().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"); }
         if (customerId != null) { w.append(" AND s.customer_id = :c"); m.put("c", customerId); }
         if (from != null) { w.append(" AND s.sold_at >= :f"); m.put("f", java.sql.Timestamp.valueOf(from.atStartOfDay())); }
         if (to != null) { w.append(" AND s.sold_at < :t"); m.put("t", java.sql.Timestamp.valueOf(to.plusDays(1).atStartOfDay())); }
-        long total = jdbc.sql("SELECT count(*) FROM sale s" + w).params(m).query(Long.class).single();
+        long total = jdbc.sql("SELECT count(*) FROM sale s LEFT JOIN customer c ON c.id = s.customer_id" + w).params(m).query(Long.class).single();
         m.put("lim", lim); m.put("off", off);
-        var items = jdbc.sql("SELECT s.id, s.invoice_no, s.sold_at, c.name, s.total, u.username::text FROM sale s LEFT JOIN customer c ON c.id = s.customer_id JOIN app_user u ON u.id = s.cashier_id" + w + " ORDER BY s.sold_at DESC, s.id LIMIT :lim OFFSET :off")
-                .params(m).query((rs, n) -> new SaleSummary(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getString(4), rs.getBigDecimal(5), rs.getString(6))).list();
+        var items = jdbc.sql("SELECT s.id, s.invoice_no, s.sold_at, c.name, s.total, u.username::text, l.name, c.phone, "
+                + "coalesce((SELECT sum(r.total) FROM sale_return r WHERE r.sale_id = s.id), 0), coalesce((SELECT sum(p.amount) FROM sale_payment p WHERE p.sale_id = s.id AND p.method = 'CREDIT'), 0) "
+                + "FROM sale s LEFT JOIN customer c ON c.id = s.customer_id JOIN app_user u ON u.id = s.cashier_id JOIN location l ON l.id = s.location_id" + w + " ORDER BY s.sold_at DESC, s.id LIMIT :lim OFFSET :off")
+                .params(m).query((rs, n) -> { BigDecimal tot = rs.getBigDecimal(5), ret = rs.getBigDecimal(9), cr = rs.getBigDecimal(10);
+                    return new SaleSummary(rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getString(4), tot, rs.getString(6), rs.getString(7), rs.getString(8), ret, cr, statusOf(tot, ret, cr)); }).list();
         return new Page<>(items, total, lim, off);
     }
 

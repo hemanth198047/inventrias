@@ -38,7 +38,15 @@ public final class SalesDtos {
     public record SaleOut(UUID id, String invoiceNo, Instant soldAt, UUID locationId, UUID customerId, String customerName, boolean intraState, BigDecimal taxable,
                           BigDecimal cgst, BigDecimal sgst, BigDecimal igst, BigDecimal cess, BigDecimal discountTotal, BigDecimal roundOff, BigDecimal total,
                           BigDecimal tendered, BigDecimal changeGiven, String cashier, List<SaleLineOut> lines, List<SalePaymentOut> payments, boolean duplicate, Seller seller, String customerGstin) {}
-    public record SaleSummary(UUID id, String invoiceNo, Instant soldAt, String customerName, BigDecimal total, String cashier) {}
+    public record SaleSummary(UUID id, String invoiceNo, Instant soldAt, String customerName, BigDecimal total, String cashier,
+                              String locationName, String customerPhone, BigDecimal returned, BigDecimal onCredit, String status) {}
+    /** Who the invoice is addressed to (Rule 46 recipient particulars): only what is recorded on the customer. */
+    public record Recipient(String name, String phone, String gstin, String stateCode, String address) {}
+    /** One credit note against an invoice. Taxable value and tax are the invoice lines' own, in proportion to what was returned. */
+    public record CreditNoteLine(String sku, String name, String hsnSac, BigDecimal gstRatePct, BigDecimal quantity, BigDecimal taxable, BigDecimal tax, BigDecimal total) {}
+    public record CreditNoteOut(UUID id, String creditNoteNo, Instant issuedAt, String reason, String refundMethod, BigDecimal taxable, BigDecimal tax, BigDecimal total, java.util.List<CreditNoteLine> lines) {}
+    /** Everything the invoice screen prints: the sale, who it is for, what was returned, and how much was left on credit. */
+    public record InvoiceDocument(SaleOut sale, Recipient recipient, java.util.List<CreditNoteOut> creditNotes, BigDecimal onCredit, BigDecimal returned, String status) {}
 
     public record ReturnLineIn(@NotNull UUID saleLineId, @NotNull BigDecimal quantity, @NotBlank String disposition, java.util.List<String> serials) {}
     public record ReturnIn(@NotNull UUID saleId, UUID shiftId, @NotBlank @Size(min = 3, max = 300) String reason, @NotBlank String refundMethod, String refundReference,

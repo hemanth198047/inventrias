@@ -33,6 +33,7 @@ public class SalesController {
     @GetMapping("/invoices") public Page<SaleSummary> list(@RequestParam(required = false) String q, @RequestParam(required = false) UUID customerId, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
                                                            @RequestParam(defaultValue = "25") int limit, @RequestParam(defaultValue = "0") int offset) { return sales.list(q, customerId, from, to, limit, offset); }
     @GetMapping("/invoices/{id}") public SaleOut sale(@PathVariable UUID id) { return sales.get(id); }
+    @GetMapping("/invoices/{id}/document") public InvoiceDocument document(@PathVariable UUID id) { return sales.document(id); }
     @GetMapping("/invoices/by-number") public SaleOut byNumber(@RequestParam String number) { return sales.get(sales.idByInvoice(number)); }
     @PostMapping("/returns") @ResponseStatus(HttpStatus.CREATED) public ReturnOut ret(@Valid @RequestBody ReturnIn in) { return sales.takeReturn(in); }
     @GetMapping("/upi-payload") public UpiPayload upi(@RequestParam BigDecimal amount, @RequestParam(required = false) String note) { return sales.upiPayload(amount, note); }
