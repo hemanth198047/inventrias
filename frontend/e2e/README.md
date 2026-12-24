@@ -20,3 +20,6 @@ E2E_OWNER_PASSWORD='the-owner-password' npm run e2e
 
 Requirements: the owner must not be forced to change password (`BOOTSTRAP_OWNER_MUST_CHANGE=false`), two-step sign-in must be off for the owner, and the app needs at least one location and one tax class (the demo profile has both).
 Exit code 0 means every step passed. It needs `playwright-core` (installed by `npm install`) but downloads no browser.
+
+## flows.mjs
+`npm run e2e:flows` covers the migration and restaurant screens: customer-balance import, sales-history import and archive, table split, bill tabs and moving a bill. Start the backend with `RETAIL_FEATURES_RESTAURANT=true` and demo data first; same variables as above. Also leaves its records behind, so use a throwaway database.
