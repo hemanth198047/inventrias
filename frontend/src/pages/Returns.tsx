@@ -31,7 +31,7 @@ export default function ReturnsPage() {
   }
   return (<>
     <h1>Returns</h1>
-    <form className="row" onSubmit={find}><Field label="Invoice number"><input value={no} onChange={(e) => setNo(e.target.value)} placeholder="INV/2026-27/000001" required /></Field><button>Find invoice</button></form>
+    <form className="row" onSubmit={find}><Field label="Invoice number"><input value={no} onChange={(e) => setNo(e.target.value)} placeholder="INV/26-27/000001" required /></Field><button>Find invoice</button></form>
     {err && <Notice kind="error">{err}</Notice>}{done && <Notice kind="ok">{done}</Notice>}
     {sale && <Card title={`${sale.invoiceNo} · ${money(sale.total)}${sale.customerName ? ` · ${sale.customerName}` : ''}`}>
       <Table head={['SKU', 'Item', 'Sold', 'Already returned', 'Price', 'Return qty', 'Condition', 'Serial numbers (if any)']} rows={sale.lines.map((l) => [l.sku, l.name, qty(l.quantity), qty(l.returnedQty), money(l.unitPrice),

@@ -27,13 +27,17 @@ import java.util.*;
 @ConditionalOnProperty(name = "retail.features.restaurant", havingValue = "true")
 public class RestaurantService {
     public record TableIn(@NotNull UUID locationId, @NotBlank @Pattern(regexp = "[A-Za-z0-9_-]{1,12}") String code, @Min(1) @Max(50) int seats) {}
-    public record TableOut(UUID id, UUID locationId, String code, int seats, UUID openKotId) {}
+    public record TableOut(UUID id, UUID locationId, String code, int seats, UUID openKotId, List<UUID> openKotIds) {}
     public record OpenIn(@NotNull UUID tableId) {}
     public record AddLineIn(@NotNull UUID variantId, @NotNull BigDecimal quantity, @Size(max = 200) String note) {}
     public record LineOut(UUID id, UUID variantId, String sku, String name, BigDecimal quantity, String note, String status, String voidReason) {}
     public record KotOut(UUID id, String number, String status, UUID tableId, String tableCode, UUID locationId, UUID saleId, List<LineOut> lines) {}
     public record StatusIn(@NotBlank String status) {}
     public record VoidIn(@NotBlank @Size(min = 3, max = 200) String reason) {}
+    public record MoveIn(@NotNull UUID toTableId, Boolean merge) {}
+    public record SplitItem(@NotNull UUID lineId, @NotNull BigDecimal quantity) {}
+    public record SplitIn(UUID toTableId, @NotEmpty @Valid List<SplitItem> items) {}
+    public record SplitOut(KotOut source, KotOut created) {}
     public record BillIn(@NotNull UUID shiftId, UUID customerId, @NotEmpty @Valid List<PaymentIn> payments) {}
 
     private static final Map<String, Set<String>> NEXT = Map.of("NEW", Set.of("PREPARING"), "PREPARING", Set.of("READY"), "READY", Set.of("SERVED"));
@@ -52,8 +56,8 @@ public class RestaurantService {
         return jdbc.sql("SELECT id FROM dining_table WHERE entity_id = :e AND location_id = :l AND is_active ORDER BY code").param("e", entity.currentEntityId()).param("l", locationId).query(UUID.class).list().stream().map(this::table).toList();
     }
     private TableOut table(UUID id) {
-        return jdbc.sql("SELECT t.id, t.location_id, t.code, t.seats, (SELECT k.id FROM kot k WHERE k.table_id = t.id AND k.status = 'OPEN') FROM dining_table t WHERE t.id = :i AND t.entity_id = :e").param("i", id).param("e", entity.currentEntityId())
-                .query((rs, n) -> new TableOut(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4), rs.getObject(5, UUID.class))).optional().orElseThrow(() -> new Errors.NotFound("Table not found."));
+        return jdbc.sql("SELECT t.id, t.location_id, t.code, t.seats, (SELECT k.id FROM kot k WHERE k.table_id = t.id AND k.status = 'OPEN' ORDER BY k.split_no LIMIT 1), (SELECT coalesce(array_agg(k.id ORDER BY k.split_no), '{}') FROM kot k WHERE k.table_id = t.id AND k.status = 'OPEN') FROM dining_table t WHERE t.id = :i AND t.entity_id = :e").param("i", id).param("e", entity.currentEntityId())
+                .query((rs, n) -> new TableOut(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getString(3), rs.getInt(4), rs.getObject(5, UUID.class), java.util.Arrays.asList((UUID[]) rs.getArray(6).getArray()))).optional().orElseThrow(() -> new Errors.NotFound("Table not found."));
     }
 
     @Transactional
@@ -130,6 +134,77 @@ public class RestaurantService {
         jdbc.sql("UPDATE kot SET status = 'CANCELLED' WHERE id = :k").param("k", kotId).update();
         audit.record("KOT_CANCELLED", "kot", kotId.toString(), k.location, Map.of("reason", in.reason().trim()));
         return get(kotId);
+    }
+
+    private UUID targetTable(UUID tableId, UUID location) {
+        var t = jdbc.sql("SELECT location_id FROM dining_table WHERE id = :i AND entity_id = :e AND is_active").param("i", tableId).param("e", entity.currentEntityId()).query(UUID.class).optional()
+                .orElseThrow(() -> new Errors.NotFound("Table not found."));
+        if (!t.equals(location)) throw new Errors.Invalid("Orders can only move between tables of the same location.");
+        return tableId;
+    }
+    private int nextSplit(UUID tableId) { return jdbc.sql("SELECT coalesce(max(split_no) + 1, 0) FROM kot WHERE table_id = :t AND status = 'OPEN'").param("t", tableId).query(Integer.class).single(); }
+
+    /**
+     * Moves an open order to another table (the guests changed seats). If that table already has an open order the move is refused unless merge is set,
+     * in which case the items join that order and this one is closed empty. Nothing is billed or lost either way.
+     */
+    @Transactional
+    public KotOut move(UUID kotId, MoveIn in) {
+        var k = lockKot(kotId);
+        access.requireAt("kot.use", k.location);
+        if (!k.status.equals("OPEN")) throw new Errors.Conflict("This order is closed.");
+        UUID to = targetTable(in.toTableId(), k.location);
+        UUID from = jdbc.sql("SELECT table_id FROM kot WHERE id = :k").param("k", kotId).query(UUID.class).single();
+        if (from.equals(to)) throw new Errors.Invalid("The order is already on that table.");
+        UUID main = jdbc.sql("SELECT id FROM kot WHERE table_id = :t AND status = 'OPEN' AND split_no = 0 FOR UPDATE").param("t", to).query(UUID.class).optional().orElse(null);
+        if (main == null) {
+            jdbc.sql("UPDATE kot SET table_id = :t, split_no = 0 WHERE id = :k").param("t", to).param("k", kotId).update();
+            audit.record("KOT_MOVED", "kot", kotId.toString(), k.location, Map.of("to", to.toString()));
+            return get(kotId);
+        }
+        if (!Boolean.TRUE.equals(in.merge())) throw new Errors.Conflict("That table already has an open order. Choose merge to put these items on it, or pick a free table.");
+        jdbc.sql("UPDATE kot_line SET kot_id = :t WHERE kot_id = :s").param("t", main).param("s", kotId).update();
+        jdbc.sql("UPDATE kot SET status = 'CANCELLED' WHERE id = :k").param("k", kotId).update();
+        audit.record("KOT_MERGED", "kot", kotId.toString(), k.location, Map.of("into", main.toString()));
+        return get(main);
+    }
+
+    /**
+     * Splits chosen items (or part of a line's quantity) off an open order into a new open order, on the same table (a separate bill) or another free table.
+     * Items keep their kitchen status; voided items cannot be moved. Both orders are then billed on their own.
+     */
+    @Transactional
+    public SplitOut split(UUID kotId, SplitIn in) {
+        var k = lockKot(kotId);
+        access.requireAt("kot.use", k.location);
+        if (!k.status.equals("OPEN")) throw new Errors.Conflict("This order is closed.");
+        UUID e = entity.currentEntityId();
+        UUID srcTable = jdbc.sql("SELECT table_id FROM kot WHERE id = :k").param("k", kotId).query(UUID.class).single();
+        UUID to = in.toTableId() == null ? srcTable : targetTable(in.toTableId(), k.location);
+        Set<UUID> seen = new HashSet<>();
+        record Ln(UUID id, UUID variant, BigDecimal qty, String note, String status) {}
+        List<Object[]> plan = new ArrayList<>();
+        for (SplitItem it : in.items()) {
+            if (!seen.add(it.lineId())) throw new Errors.Invalid("The same item is listed twice.");
+            if (it.quantity().signum() <= 0 || it.quantity().stripTrailingZeros().scale() > 3) throw new Errors.Invalid("Quantity must be above zero with at most 3 decimals.");
+            Ln l = jdbc.sql("SELECT id, variant_id, quantity, note, status FROM kot_line WHERE id = :i AND kot_id = :k FOR UPDATE").param("i", it.lineId()).param("k", kotId)
+                    .query((rs, n) -> new Ln(rs.getObject(1, UUID.class), rs.getObject(2, UUID.class), rs.getBigDecimal(3), rs.getString(4), rs.getString(5))).optional().orElseThrow(() -> new Errors.Invalid("An item does not belong to this order."));
+            if (l.status().equals("VOID")) throw new Errors.Invalid("A voided item cannot be moved.");
+            if (it.quantity().compareTo(l.qty()) > 0) throw new Errors.Invalid("You cannot move more than the " + l.qty().stripTrailingZeros().toPlainString() + " on the order.");
+            plan.add(new Object[]{l, it.quantity()});
+        }
+        UUID id = jdbc.sql("INSERT INTO kot(entity_id, location_id, table_id, number, split_no, split_from, created_by) VALUES (:e,:l,:t,:n,:s,:f,:u) RETURNING id")
+                .param("e", e).param("l", k.location).param("t", to).param("n", numbers.next(e, "KOT", LocalDate.now())).param("s", nextSplit(to)).param("f", kotId).param("u", access.currentUserId()).query(UUID.class).single();
+        for (Object[] p : plan) {
+            Ln l = (Ln) p[0]; BigDecimal q = (BigDecimal) p[1];
+            if (q.compareTo(l.qty()) == 0) jdbc.sql("UPDATE kot_line SET kot_id = :n WHERE id = :i").param("n", id).param("i", l.id()).update();
+            else {
+                jdbc.sql("UPDATE kot_line SET quantity = quantity - :q WHERE id = :i").param("q", q).param("i", l.id()).update();
+                jdbc.sql("INSERT INTO kot_line(kot_id, variant_id, quantity, note, status) VALUES (:k,:v,:q,:n,:s)").param("k", id).param("v", l.variant()).param("q", q).param("n", l.note()).param("s", l.status()).update();
+            }
+        }
+        audit.record("KOT_SPLIT", "kot", kotId.toString(), k.location, Map.of("newOrder", id.toString(), "items", plan.size()));
+        return new SplitOut(get(kotId), get(id));
     }
 
     /** The kitchen display: every active item at the location that has not been served yet, oldest first. */

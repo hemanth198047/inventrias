@@ -59,9 +59,23 @@ public class LocationController {
                 .param("e", entity.currentEntityId()).param("ids", List.copyOf(scope.locations())).query(LocationController::map).list();
     }
 
+    /**
+     * A place of business may have its own GSTIN (a separate registration, often in another state). The GSTIN must agree with the location's state and
+     * with the business PAN; whether it is actually registered is not verified (that needs the GST portal).
+     */
+    private void checkRegistration(LocationRequest r) {
+        if (r.gstin() == null || r.gstin().isBlank()) return;
+        if (r.stateCode() == null || r.stateCode().isBlank()) throw new Errors.Invalid("Set the state for this location: a GSTIN needs a matching state.");
+        if (!r.gstin().substring(0, 2).equals(r.stateCode())) throw new Errors.Invalid("The first two digits of the GSTIN are the state code and must match this location's state (" + r.stateCode() + ").");
+        String pan = jdbc.sql("SELECT pan FROM org_entity WHERE id = :e").param("e", entity.currentEntityId()).query(String.class).optional().orElse(null);
+        if (pan != null && !pan.isBlank() && !r.gstin().substring(2, 12).equals(pan))
+            throw new Errors.Invalid("This GSTIN belongs to a different PAN than the business (" + pan + "). A place of business under the same business shares its PAN.");
+    }
+
     @PostMapping @ResponseStatus(HttpStatus.CREATED) @Transactional
     public LocationDto create(@Valid @RequestBody LocationRequest r) {
         access.requireGlobal("location.manage");
+        checkRegistration(r);
         UUID id = jdbc.sql("""
                 INSERT INTO location(entity_id, code, name, location_type, address_line1, address_line2, city, state_code, postal_code, gstin)
                 VALUES (:e, :code, :name, :type, :a1, :a2, :city, :st, :pc, :gstin) RETURNING id""")
@@ -76,6 +90,7 @@ public class LocationController {
     public LocationDto update(@PathVariable UUID id, @Valid @RequestBody LocationRequest r) {
         access.requireGlobal("location.manage");
         if (r.version() == null) throw new Errors.Invalid("version is required so two people cannot overwrite each other.");
+        checkRegistration(r);
         int rows = jdbc.sql("""
                 UPDATE location SET code = :code, name = :name, location_type = :type, address_line1 = :a1, address_line2 = :a2,
                   city = :city, state_code = :st, postal_code = :pc, gstin = :gstin, is_active = COALESCE(:active, is_active)

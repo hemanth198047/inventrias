@@ -22,6 +22,8 @@ public class RestaurantController {
     @GetMapping("/orders/{id}") public KotOut get(@PathVariable UUID id) { return svc.get(id); }
     @PostMapping("/orders/{id}/lines") public KotOut add(@PathVariable UUID id, @Valid @RequestBody AddLineIn in) { return svc.addLine(id, in); }
     @PostMapping("/orders/{id}/bill") public KotOut bill(@PathVariable UUID id, @Valid @RequestBody BillIn in) { return svc.bill(id, in); }
+    @PostMapping("/orders/{id}/move") public KotOut move(@PathVariable UUID id, @Valid @RequestBody MoveIn in) { return svc.move(id, in); }
+    @PostMapping("/orders/{id}/split") public SplitOut split(@PathVariable UUID id, @Valid @RequestBody SplitIn in) { return svc.split(id, in); }
     @PostMapping("/orders/{id}/cancel") public KotOut cancel(@PathVariable UUID id, @Valid @RequestBody VoidIn in) { return svc.cancel(id, in); }
     @PostMapping("/lines/{id}/status") public KotOut status(@PathVariable UUID id, @Valid @RequestBody StatusIn in) { return svc.setLineStatus(id, in); }
     @PostMapping("/lines/{id}/void") public KotOut voidLine(@PathVariable UUID id, @Valid @RequestBody VoidIn in) { return svc.voidLine(id, in); }

@@ -37,6 +37,10 @@ public class TransferService {
         access.requireAt("transfer.create", in.fromLocationId());
         UUID e = entity.currentEntityId();
         if (in.fromLocationId().equals(in.toLocationId())) throw new Errors.Invalid("Choose two different locations.");
+        var regs = jdbc.sql("SELECT l.id, coalesce(l.gstin, e.gstin) FROM location l JOIN org_entity e ON e.id = l.entity_id WHERE l.id IN (:a, :b)").param("a", in.fromLocationId()).param("b", in.toLocationId())
+                .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getString(2)}).list();
+        if (regs.size() == 2 && regs.get(0)[1] != null && regs.get(1)[1] != null && !regs.get(0)[1].equals(regs.get(1)[1]))
+            throw new Errors.Conflict("These two locations have different GSTINs. Moving goods between registrations is a taxable supply that needs its own invoice or delivery challan, which this screen does not produce. Record it as a purchase and a sale, or ask your accountant.");
         for (UUID l : List.of(in.fromLocationId(), in.toLocationId())) jdbc.sql("SELECT 1 FROM location WHERE id = :l AND entity_id = :e AND is_active").param("l", l).param("e", e).query(Integer.class).optional().orElseThrow(() -> new Errors.Invalid("Choose active locations."));
         String no = numbers.next(e, "TRF", LocalDate.now());
         UUID id = jdbc.sql("INSERT INTO stock_transfer(entity_id, number, from_location, to_location, notes, created_by) VALUES (:e,:n,:f,:t,:no,:u) RETURNING id")

@@ -147,8 +147,8 @@ class IntegrationsIT extends AbstractApiIT {
         var gst = user("iacct").get("/api/integrations/exports/gst-sales-register.csv?from=" + from + "&to=" + to);
         assertEquals(200, gst.statusCode(), gst.body());
         assertTrue(gst.headers().firstValue("X-Notice").orElse("").contains("Not a GST return"));
-        assertTrue(gst.body().startsWith("type,document_no,date,customer,customer_gstin,supply,hsn_sac,gst_rate_pct,taxable,cgst,sgst,igst,cess,total"));
-        assertTrue(gst.body().contains("INV," + invoice) && gst.body().contains(",200.00,5.00,5.00,0.00,0.00,210.00"), gst.body());
+        assertTrue(gst.body().startsWith("type,seller_gstin,seller_state,location,document_no,date,customer,customer_gstin,supply,hsn_sac,gst_rate_pct,taxable,cgst,sgst,igst,cess,total"));
+        assertTrue(gst.body().contains("," + invoice + ",") && gst.body().contains("INV,") && gst.body().contains(",200.00,5.00,5.00,0.00,0.00,210.00"), gst.body());
         assertTrue(gst.body().contains("CN,") && gst.body().contains(",-100.00,-2.50,-2.50,0.00,0.00,-105.00"), "the return appears as a credit-note row: " + gst.body());
         var jr = user("iacct").get("/api/integrations/exports/journal.csv?from=" + from + "&to=" + to);
         assertEquals(200, jr.statusCode());

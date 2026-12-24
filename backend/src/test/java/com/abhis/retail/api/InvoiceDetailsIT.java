@@ -44,6 +44,8 @@ class InvoiceDetailsIT extends AbstractApiIT {
         var r = o.post("/api/sales/invoices", "{\"shiftId\":\"" + shift + "\",\"customerId\":\"" + json(cu.body(), "id") + "\",\"lines\":[{\"variantId\":\"" + variant + "\",\"quantity\":1}],\"payments\":[{\"method\":\"CASH\",\"amount\":105}]}");
         assertEquals(201, r.statusCode(), r.body());
         saleId = json(r.body(), "id");
+        String no = json(r.body(), "invoiceNo");
+        assertTrue(no.matches("INV/\\d{2}-\\d{2}/\\d{6}") && no.length() <= 16, "GST invoice numbers are at most 16 characters: " + no);
         assertTrue(r.body().contains("\"legalName\":\"Abhis Corner Pvt Ltd\"") && r.body().contains("\"gstin\":\"29ABCDE1234F1Z5\""), r.body());
         assertTrue(r.body().contains("12 MG Road, Bengaluru, 560001"), r.body());
         assertTrue(r.body().contains("\"customerGstin\":\"29AAAAA0000A1Z5\""), r.body());

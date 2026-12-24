@@ -7,3 +7,5 @@ Conventions: UUID keys; money `numeric(14,2)`; quantities `numeric(14,3)`; `vers
 - **V14** `app_user.password_changed_at`: sessions older than the last password change are refused.
 - **V15** `sale_line.hsn_sac`: the HSN/SAC code in force when the sale was made, so reprinting an old invoice never shows a later change. Sales made before V15 were filled from the product's code at migration time (best effort).
 - **V16** `password_reset_token`: hashed single-use reset tokens with expiry.
+- **V17** `historic_sale`: archived sales from a previous system (unique per business and invoice number); no ledger, journal or tax-register rows.
+- **V18** `kot.split_no`, `kot.split_from`: several open bills per table (unique open bill per table and split number).

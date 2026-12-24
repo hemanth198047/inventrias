@@ -44,22 +44,24 @@ public class ExportService {
         var sc = scope(); checkRange(from, to);
         String lf = sc.allLocations() ? "" : " AND s.location_id IN (:locs)";
         var q = jdbc.sql("""
-                SELECT 'INV', s.invoice_no, (s.sold_at AT TIME ZONE 'Asia/Kolkata')::date, coalesce(c.name,''), coalesce(c.gstin,''), CASE WHEN s.intra_state THEN 'INTRA' ELSE 'INTER' END, coalesce(p.hsn_sac,''),
+                SELECT 'INV', coalesce(l.gstin, ent.gstin, ''), coalesce(l.state_code::text, ''), l.code::text, s.invoice_no, (s.sold_at AT TIME ZONE 'Asia/Kolkata')::date, coalesce(c.name,''), coalesce(c.gstin,''), CASE WHEN s.intra_state THEN 'INTRA' ELSE 'INTER' END, coalesce(p.hsn_sac,''),
                        sl.gst_rate_pct, sl.taxable, sl.cgst, sl.sgst, sl.igst, sl.cess, sl.line_total
-                FROM sale s JOIN sale_line sl ON sl.sale_id = s.id JOIN product_variant v ON v.id = sl.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN customer c ON c.id = s.customer_id
+                FROM sale s JOIN location l ON l.id = s.location_id JOIN org_entity ent ON ent.id = s.entity_id JOIN sale_line sl ON sl.sale_id = s.id JOIN product_variant v ON v.id = sl.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN customer c ON c.id = s.customer_id
                 WHERE s.entity_id = :e AND (s.sold_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN :f AND :t""" + lf + """
 
                 UNION ALL
-                SELECT 'CN', (SELECT r.credit_note_no FROM sale_return r WHERE r.sale_id = s.id ORDER BY r.returned_at DESC LIMIT 1), (SELECT (r.returned_at AT TIME ZONE 'Asia/Kolkata')::date FROM sale_return r WHERE r.sale_id = s.id ORDER BY r.returned_at DESC LIMIT 1),
+                SELECT 'CN', coalesce(l.gstin, ent.gstin, ''), coalesce(l.state_code::text, ''), l.code::text, (SELECT r.credit_note_no FROM sale_return r WHERE r.sale_id = s.id ORDER BY r.returned_at DESC LIMIT 1), (SELECT (r.returned_at AT TIME ZONE 'Asia/Kolkata')::date FROM sale_return r WHERE r.sale_id = s.id ORDER BY r.returned_at DESC LIMIT 1),
                        coalesce(c.name,''), coalesce(c.gstin,''), CASE WHEN s.intra_state THEN 'INTRA' ELSE 'INTER' END, coalesce(p.hsn_sac,''),
                        sl.gst_rate_pct, -sl.ret_taxable, -sl.ret_cgst, -sl.ret_sgst, -sl.ret_igst, -sl.ret_cess, -sl.ret_total
-                FROM sale s JOIN sale_line sl ON sl.sale_id = s.id JOIN product_variant v ON v.id = sl.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN customer c ON c.id = s.customer_id
-                WHERE s.entity_id = :e AND sl.ret_total > 0 AND (SELECT (max(r.returned_at) AT TIME ZONE 'Asia/Kolkata')::date FROM sale_return r WHERE r.sale_id = s.id) BETWEEN :f AND :t""" + lf + " ORDER BY 3, 2, 1")
+                FROM sale s JOIN location l ON l.id = s.location_id JOIN org_entity ent ON ent.id = s.entity_id JOIN sale_line sl ON sl.sale_id = s.id JOIN product_variant v ON v.id = sl.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN customer c ON c.id = s.customer_id
+                WHERE s.entity_id = :e AND sl.ret_total > 0 AND (SELECT (max(r.returned_at) AT TIME ZONE 'Asia/Kolkata')::date FROM sale_return r WHERE r.sale_id = s.id) BETWEEN :f AND :t""" + lf + " ORDER BY 2, 6, 5, 1")
                 .param("e", entity.currentEntityId()).param("f", from).param("t", to);
         if (!sc.allLocations()) q = q.param("locs", sc.locations());
-        List<List<String>> t = new ArrayList<>(); t.add(List.of("type", "document_no", "date", "customer", "customer_gstin", "supply", "hsn_sac", "gst_rate_pct", "taxable", "cgst", "sgst", "igst", "cess", "total"));
-        t.addAll(q.query((rs, n) -> List.of(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), rs.getString(7), rs.getBigDecimal(8).toPlainString(), rs.getBigDecimal(9).toPlainString(),
-                rs.getBigDecimal(10).toPlainString(), rs.getBigDecimal(11).toPlainString(), rs.getBigDecimal(12).toPlainString(), rs.getBigDecimal(13).toPlainString(), rs.getBigDecimal(14).toPlainString())).list());
+        List<List<String>> t = new ArrayList<>(); t.add(List.of("type", "seller_gstin", "seller_state", "location", "document_no", "date", "customer", "customer_gstin", "supply", "hsn_sac", "gst_rate_pct", "taxable", "cgst", "sgst", "igst", "cess", "total"));
+        t.addAll(q.query((rs, n) -> { List<String> row = new ArrayList<>();
+            for (int c = 1; c <= 10; c++) row.add(rs.getString(c));
+            for (int c = 11; c <= 17; c++) row.add(rs.getBigDecimal(c).toPlainString());
+            return row; }).list());
         return ReportService.toCsv(t);
     }
 }
