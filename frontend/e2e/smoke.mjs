@@ -78,7 +78,7 @@ await step('set up a till, an open shift and a sellable item through the API', a
 
 await step('sell one item for exact cash and see the invoice', async () => {
   await page.goto(BASE + '/pos'); await page.waitForSelector('text=Till');
-  await page.waitForSelector('select >> nth=1 >> option >> nth=1', { state: 'attached' });   // the page has applied its default location
+  await page.waitForSelector(`select >> nth=0 >> option[value="${loc}"]`, { state: 'attached' });   // the location list has loaded
   await page.locator('select').nth(0).selectOption(loc);
   await page.waitForSelector(`option:has-text("E${suffix}")`, { state: 'attached' });
   await page.locator('select').nth(1).selectOption({ label: `E${suffix} (open)` });
