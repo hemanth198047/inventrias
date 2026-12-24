@@ -35,6 +35,15 @@ services:
       OPENAPI_ENABLED: ${OPENAPI_ENABLED:-false}
       SPRING_PROFILES_ACTIVE: ${SPRING_PROFILES_ACTIVE:-}
       RETAIL_FEATURES_RESTAURANT: ${RETAIL_FEATURES_RESTAURANT:-false}
+      RETAIL_POS_UPI_VPA: ${RETAIL_POS_UPI_VPA:-}
+      # Email (password reset). Off unless RETAIL_MAIL_ENABLED=true and the SMTP settings below are filled in.
+      RETAIL_MAIL_ENABLED: ${RETAIL_MAIL_ENABLED:-false}
+      RETAIL_MAIL_FROM: ${RETAIL_MAIL_FROM:-}
+      RETAIL_PUBLIC_URL: ${RETAIL_PUBLIC_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
     restart: unless-stopped
 
   frontend:

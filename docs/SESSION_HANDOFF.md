@@ -17,9 +17,14 @@ mkdir /home/claude/fe && cp -r frontend/. /home/claude/fe && cd /home/claude/fe 
 Run scripts with `bash scripts/x.sh` (mount is noexec).
 
 ## State
-Backend: phases 1–9 plus two-step sign-in, user administration, session guard, CSV import. Last full run: 51 unit + 161 integration, 0 failures. Also: customer/supplier import, batch receiving, QR codes, invoice details (seller, HSN snapshot), business/location settings, committed smoke test `frontend/e2e/smoke.mjs`. Frontend: sign-in (with 2-step), forced password change, My account, counter, returns, dashboard, catalogue (create/activate/edit details, variants, barcodes and prices), tables (restaurant, flag-gated), loyalty redeem/adjust, books (P&L, trial balance, expenses), offers and loyalty, reports (schedule/run/CSV), labels (ZPL), import, stock, purchasing, transfers/counts, buyer, setup (tills/suppliers/customers), users, admin. 41 frontend tests pass; build OK; main flows verified in headless Chrome.
+Backend: phases 1–9 plus two-step sign-in, user administration, session guard, CSV import. Last full run: 51 unit + 173 integration, 0 failures. Also: customer/supplier import, batch receiving, QR codes, invoice details (seller, HSN snapshot), business/location settings, committed smoke test `frontend/e2e/smoke.mjs`. Frontend: sign-in (with 2-step), forced password change, My account, counter, returns, dashboard, catalogue (create/activate/edit details, variants, barcodes and prices), tables (restaurant, flag-gated), loyalty redeem/adjust, books (P&L, trial balance, expenses), offers and loyalty, reports (schedule/run/CSV), labels (ZPL), import, stock, purchasing, transfers/counts, buyer, setup (tills/suppliers/customers), users, admin. 41 frontend tests pass; build OK; main flows verified in headless Chrome.
 
 ## Next
 1. Commit when asked.
 2. Remaining screens: edit products, promotions/loyalty, labels, report schedules, restaurant, accounting views.
 3. Official-source check of GST rules and the BillMaxo comparison; performance measurements; Docker image build; Windows scripts; committed browser tests; offline mode in a real browser.
+
+## 2026-12-24 batch (all committed and pushed)
+Done: serial receiving on purchase receipts (+reversal rules); opening-stock CSV import (plain/batch/serial); password reset by email (V16, off by default, tested against a local SMTP listener); offline reload keeps the till menu (cached `Me` in localStorage, cleared on sign-out/401); PNG icons; performance script `scripts/perf/perf.py` and measured numbers; compose passes UPI and mail settings; `.dockerignore`; `.gitattributes` (CRLF for `.bat`); hint text fixed to the real 10-character password minimum.
+Not possible here: Docker image builds (Docker Hub blocked), Windows script runs, real SMTP/provider delivery.
+Still open: sales-history and party-balance import; separate place of business with its own state/GSTIN; table split/transfer; real-device PWA/printer tests; GST rules review by a professional; more committed browser tests (the PWA and reset checks are scripts outside the repo).

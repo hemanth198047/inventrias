@@ -1,4 +1,15 @@
 spring:
+  mail:
+    host: ${SMTP_HOST:}
+    port: ${SMTP_PORT:587}
+    username: ${SMTP_USER:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 8000
+      mail.smtp.writetimeout: 8000
   application:
     name: retail-platform
   datasource:
@@ -27,6 +38,9 @@ server:
     include-stacktrace: never
 
 management:
+  health:
+    mail:
+      enabled: false   # the till must stay healthy when email is off or the mail server is down
   endpoints:
     web:
       exposure:
@@ -55,3 +69,9 @@ retail:
   login:
     max-failures: 5
     lock-minutes: 15
+  mail:
+    # Off by default. Turn on only with a real SMTP account; reset links are then emailed to the address on the user's record.
+    enabled: ${RETAIL_MAIL_ENABLED:false}
+    from: ${RETAIL_MAIL_FROM:}
+    public-url: ${RETAIL_PUBLIC_URL:}
+    reset-minutes: 30

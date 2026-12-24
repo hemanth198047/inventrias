@@ -38,7 +38,7 @@ public class SecurityConfig {
             .addFilterAfter(new CsrfCookieFilter(), BasicAuthenticationFilter.class)
             .addFilterAfter(new SessionGuardFilter(jdbc), CsrfCookieFilter.class)
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/csrf", "/api/auth/login").permitAll()
+                .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/options", "/api/auth/forgot-password", "/api/auth/reset-password").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/integrations/webhooks/**").permitAll()   // authenticated by HMAC signature inside the handler
                 .anyRequest().authenticated())

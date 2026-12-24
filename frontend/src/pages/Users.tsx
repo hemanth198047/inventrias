@@ -27,7 +27,7 @@ export default function UsersPage() {
         <div className="row">
           <Field label="Username"><input value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} autoComplete="off" required /></Field>
           <Field label="Name"><input value={nu.displayName} onChange={(e) => setNu({ ...nu, displayName: e.target.value })} required /></Field>
-          <Field label="Temporary password" hint="At least 12 characters"><input value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} autoComplete="off" required /></Field>
+          <Field label="Temporary password" hint="At least 10 characters"><input value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} autoComplete="off" required /></Field>
         </div>
         <div className="row">
           <Field label="Role" hint={roleHint}><select value={nu.role} onChange={(e) => setNu({ ...nu, role: e.target.value })}>{roles.data?.map((r) => <option key={r.code} value={r.code}>{r.name}</option>)}</select></Field>

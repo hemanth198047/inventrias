@@ -36,6 +36,16 @@ public class SerialService {
     public boolean isSerial(UUID variantId) { return kindOf(variantId).tracking().equals("SERIAL"); }
 
     /** Normalises and validates the serial strings of one movement. IMEI items must be 15 digits with a valid Luhn check digit (format only; this cannot prove a device is genuine). */
+    /** Checks serials for an import dry run: same rules as receiving, without writing anything. Returns an error message or null. */
+    public String problemWith(UUID variantId, List<String> serials) {
+        try {
+            for (String s : clean(kindOf(variantId), serials))
+                if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM serial_unit WHERE entity_id = :e AND serial = :s)").param("e", entity.currentEntityId()).param("s", s).query(Boolean.class).single())
+                    return "Serial " + s + " already exists in the system.";
+            return null;
+        } catch (Errors.Invalid e) { return e.getMessage(); }
+    }
+
     List<String> clean(Kind k, List<String> raw) {
         List<String> out = new ArrayList<>(); Set<String> seen = new HashSet<>();
         for (String r : raw) {

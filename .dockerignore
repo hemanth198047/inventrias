@@ -1,0 +1,7 @@
+.git
+.env
+**/node_modules
+**/dist
+**/target
+frontend/e2e
+*.log

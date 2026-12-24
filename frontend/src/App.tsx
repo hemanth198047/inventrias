@@ -34,7 +34,7 @@ const NAV: { to: string; label: string; perm: string }[] = [
   { to: '/reports', label: 'Reports', perm: 'report.read' },
   { to: '/accounting', label: 'Books', perm: 'accounting.read' },
   { to: '/buyer', label: 'Buyer', perm: 'insights.buyer' },
-  { to: '/import', label: 'Import', perm: 'catalogue.write|customer.manage|supplier.manage' },
+  { to: '/import', label: 'Import', perm: 'catalogue.write|customer.manage|supplier.manage|inventory.opening' },
   { to: '/users', label: 'Users', perm: 'user.read' },
   { to: '/setup', label: 'Setup', perm: 'till.manage|supplier.manage|customer.manage|settings.manage|location.manage' },
   { to: '/admin', label: 'Admin', perm: 'integration.read' },

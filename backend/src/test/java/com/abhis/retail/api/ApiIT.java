@@ -68,6 +68,9 @@ class ApiIT extends AbstractApiIT {
         assertTrue(r.body().contains("catalogue.write"));
         assertEquals(200, c.get("/api/auth/me").statusCode());
         assertTrue(c.get("/api/auth/me").body().contains("\"restaurantEnabled\":false"), "restaurant is off unless the flag is set");
+        Client anon = new Client(); anon.get("/api/auth/csrf");
+        assertTrue(anon.get("/api/auth/options").body().contains("\"passwordResetByEmail\":false"), "email reset is off unless mail is configured");
+        assertEquals(409, anon.post("/api/auth/forgot-password", "{\"identifier\":\"owner\"}").statusCode(), "and a request is refused plainly rather than pretending to send");
     }
 
     @Test @Order(6) void ownerCreatesProductAndLooksItUpByGeneratedBarcode() throws Exception {

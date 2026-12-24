@@ -21,7 +21,7 @@ Status words: **Built+tested** (automated backend tests exist and passed), **Bui
 | Security | Session auth, BCrypt, CSRF, deny-by-default | Built+tested |
 | Security | MFA/TOTP, recovery codes, admin reset | Built+tested (browser-checked) |
 | Security | User administration, roles per location, session guard | Built+tested; Users screen |
-| Migration | Product, barcode and opening-stock CSV import | Built+tested: products, customers, suppliers (CSV, checked first, all-or-nothing); other data not importable |
+| Migration | Product, barcode and opening-stock CSV import | Built+tested: products, customers, suppliers and opening stock for one location (plain, batch, serial) from CSV, checked first, all-or-nothing, loaded once per item; sales history and party balances not importable |
 | Returns | Credit notes with refund by cash/UPI/card/store credit | Built+tested; Returns screen |
 | Setup | Tills, suppliers, customers, product creation | Screens built |
 | Receipts | Browser print | Built: invoice text with seller, GSTIN, HSN and rate per line, formatted for 80 mm paper; checked as PDF only, not on a printer; no thermal driver |
