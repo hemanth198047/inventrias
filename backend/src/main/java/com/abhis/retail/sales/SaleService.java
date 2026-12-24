@@ -72,7 +72,7 @@ public class SaleService {
         boolean intra = cust == null || cust.gstin() == null || cust.state() == null || cust.state().equals(locState);
 
         LocalDate today = LocalDate.now();
-        String invoiceNo = numbers.next(e, "INV", today);
+        String invoiceNo = numbers.nextForLocation(e, loc, "INV", today);
         BigDecimal taxable = BigDecimal.ZERO, cgst = BigDecimal.ZERO, sgst = BigDecimal.ZERO, igst = BigDecimal.ZERO, cess = BigDecimal.ZERO, gross = BigDecimal.ZERO, discTotal = BigDecimal.ZERO, cogs = BigDecimal.ZERO;
         UUID saleId = UUID.randomUUID();
         // The sale row needs its totals, so lines are computed first and inserted after the header.
@@ -241,7 +241,7 @@ public class SaleService {
             if (!sh[2].equals(access.currentUserId()) && !access.policy().can("till.manage", loc)) throw new AccessDeniedException("not your shift");
             shiftId = in.shiftId();
         }
-        String cnNo = numbers.next(e, "CN", LocalDate.now());
+        String cnNo = numbers.nextForLocation(e, loc, "CN", LocalDate.now());
         UUID retId = jdbc.sql("INSERT INTO sale_return(entity_id, location_id, sale_id, shift_id, credit_note_no, reason, refund_method, refund_reference, total, created_by) VALUES (:e,:l,:s,:sh,:n,:r,:m,:ref,0.01,:u) RETURNING id")
                 .param("e", e).param("l", loc).param("s", in.saleId()).param("sh", shiftId).param("n", cnNo).param("r", in.reason().trim()).param("m", method).param("ref", in.refundReference()).param("u", access.currentUserId()).query(UUID.class).single();
         BigDecimal total = BigDecimal.ZERO, taxableT = BigDecimal.ZERO, taxT = BigDecimal.ZERO, restockCost = BigDecimal.ZERO; Set<UUID> seen = new HashSet<>();

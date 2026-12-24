@@ -4,7 +4,7 @@ import { useAuth } from '../auth';
 import { Card, Field, Notice, Table, errText } from '../components/ui';
 
 interface Loc { id: string; code: string; name: string; }
-interface Report { dryRun: boolean; rows: number; valid: number; imported: number; stockPosted?: number; units?: number; total?: number; errors: { line: number; field: string; message: string }[]; notes: string[]; }
+interface Report { dryRun: boolean; rows: number; valid: number; imported: number; stockPosted?: number; units?: number; total?: number; points?: number; storeCredit?: number; errors: { line: number; field: string; message: string }[]; notes: string[]; }
 
 async function sendCsv(path: string, csv: string): Promise<Report> {
   if (!document.cookie.includes('XSRF-TOKEN=')) await fetch('/api/auth/csrf', { credentials: 'same-origin' });
@@ -15,7 +15,7 @@ async function sendCsv(path: string, csv: string): Promise<Report> {
   return data as Report;
 }
 
-type Kind = 'products' | 'customers' | 'suppliers' | 'opening-stock' | 'customer-balances' | 'supplier-balances' | 'sales-history';
+type Kind = 'products' | 'customers' | 'suppliers' | 'opening-stock' | 'customer-balances' | 'supplier-balances' | 'sales-history' | 'loyalty-balances';
 const KINDS: { kind: Kind; label: string; perm: string; help: ReactNode }[] = [
   { kind: 'products', label: 'Products', perm: 'catalogue.write', help: <>Columns: <code>name, sku</code> (required), then optionally <code>category, uom, tracking, hsn, taxclass, mrp, cost, price, barcode, openingqty</code>. Opening stock is for items without batch or serial numbers.</> },
   { kind: 'customers', label: 'Customers', perm: 'customer.manage', help: <>Columns: <code>name</code> (required), then optionally <code>phone, email, gstin, statecode, address, creditlimit</code>. Marketing consent is never imported; record it again with each customer. Credit limits need all-location access.</> },
@@ -23,6 +23,7 @@ const KINDS: { kind: Kind; label: string; perm: string; help: ReactNode }[] = [
   { kind: 'opening-stock', label: 'Opening stock', perm: 'inventory.opening', help: <>One location at a time. Columns: <code>sku, unitcost</code> (required), then <code>quantity</code> (not needed for serial items), <code>batchno, mfgdate, expirydate</code> (dates as YYYY-MM-DD) for batch items, and <code>serials</code> for serial items (several serials separated by semicolons). An item that already has stock at the location is refused: opening stock is loaded once.</> },
   { kind: 'customer-balances', label: 'Customer balances', perm: 'accounting.post', help: <>What customers owe today. Columns: <code>phone, balance</code> (both required; the customer must already exist, matched by phone). Each balance is booked as money owed to you against opening-balance equity. Loaded once per customer.</> },
   { kind: 'supplier-balances', label: 'Supplier balances', perm: 'accounting.post', help: <>What you owe suppliers today. Columns: <code>code, balance</code> (required; the supplier must already exist), optionally <code>duedate</code> (YYYY-MM-DD; otherwise the supplier's payment terms). Each becomes an open bill "OPENING-code" with no GST, which you pay like any bill. Loaded once per supplier.</> },
+  { kind: 'loyalty-balances', label: 'Points & store credit', perm: 'loyalty.manage', help: <>Customers' loyalty points and store credit today. Columns: <code>phone</code> (required; the customer must already exist) and <code>points</code> (whole number) and/or <code>storecredit</code> (rupees, 2 decimals). Points go into the loyalty ledger; store credit is booked as money you owe the customer, against opening-balance equity, and can be spent at the till straight away. Each is loaded once per customer. Needs accounting and loyalty permissions.</> },
   { kind: 'sales-history', label: 'Sales history', perm: 'accounting.post', help: <>An archive of old invoices for look-up and totals only. Columns: <code>invoiceno, date, total</code> (required), optionally <code>taxable, tax, customername, customerphone, paymentmethod</code> (CASH, UPI, CARD, CREDIT, OTHER), <code>location</code> (a location code). These are not sales of this system: they do not change stock, the books, the GST register or returns.</> },
 ];
 
@@ -49,7 +50,7 @@ export default function ImportPage() {
   const [loc, setLoc] = useState(''); const [csv, setCsv] = useState(''); const [fileName, setFileName] = useState('');
   const [asOf, setAsOf] = useState(() => new Date().toISOString().slice(0, 10)); const [activate, setActivate] = useState(false); const [report, setReport] = useState<Report | null>(null); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   useEffect(() => { get<Loc[]>('/api/locations').then(setLocs).catch((e) => setErr(errText(e))); }, []);
-  const url = (dry: boolean) => kind === 'products' ? `/api/migration/products?dryRun=${dry}&activate=${activate}${loc ? `&locationId=${loc}` : ''}` : kind === 'sales-history' ? `/api/migration/sales-history?dryRun=${dry}` : kind.endsWith('-balances') ? `/api/migration/balances/${kind.startsWith('customer') ? 'customers' : 'suppliers'}?dryRun=${dry}&asOf=${asOf}` : kind === 'opening-stock' ? `/api/migration/opening-stock?dryRun=${dry}&locationId=${loc}` : `/api/migration/${kind}?dryRun=${dry}`;
+  const url = (dry: boolean) => kind === 'products' ? `/api/migration/products?dryRun=${dry}&activate=${activate}${loc ? `&locationId=${loc}` : ''}` : kind === 'sales-history' ? `/api/migration/sales-history?dryRun=${dry}` : kind === 'loyalty-balances' ? `/api/migration/loyalty-balances?dryRun=${dry}&asOf=${asOf}` : kind.endsWith('-balances') ? `/api/migration/balances/${kind.startsWith('customer') ? 'customers' : 'suppliers'}?dryRun=${dry}&asOf=${asOf}` : kind === 'opening-stock' ? `/api/migration/opening-stock?dryRun=${dry}&locationId=${loc}` : `/api/migration/${kind}?dryRun=${dry}`;
   function switchKind(k: Kind) { setKind(k); setCsv(''); setFileName(''); setReport(null); setErr(''); }
   async function run(dry: boolean) { setErr(''); setBusy(true); try { setReport(await sendCsv(url(dry), csv)); } catch (e) { setErr(errText(e)); } setBusy(false); }
   async function pick(f: File | undefined) { if (!f) return; setFileName(f.name); setCsv(await f.text()); setReport(null); }
@@ -75,7 +76,7 @@ export default function ImportPage() {
     </Card>
     {kind === 'sales-history' && <HistoryView key={report?.imported ?? 0} />}
     {report && <Card title={report.dryRun ? 'Check result' : 'Import result'}>
-      <p>{report.rows} rows · {report.valid} valid · {report.imported} imported{report.stockPosted !== undefined ? ` · ${report.stockPosted} opening stock entries` : ''}{report.units ? ` · ${report.units} units` : ''}{report.total ? ` · total ₹${report.total}` : ''}</p>
+      <p>{report.rows} rows · {report.valid} valid · {report.imported} imported{report.stockPosted !== undefined ? ` · ${report.stockPosted} opening stock entries` : ''}{report.units ? ` · ${report.units} units` : ''}{report.points ? ` · ${report.points} points` : ''}{report.storeCredit ? ` · store credit ₹${report.storeCredit.toFixed(2)}` : ''}{report.total ? ` · total ₹${report.total}` : ''}</p>
       {report.notes.map((n) => <p key={n} className="muted">{n}</p>)}
       {report.errors.length > 0 && <Table head={['Line', 'Column', 'Problem']} rows={report.errors.map((e) => [e.line, e.field || '—', e.message])} />}
     </Card>}

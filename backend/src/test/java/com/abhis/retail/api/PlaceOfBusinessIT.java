@@ -60,6 +60,15 @@ class PlaceOfBusinessIT extends AbstractApiIT {
         var sale = o.post("/api/sales/invoices", "{\"shiftId\":\"" + json(sh.body(), "id") + "\",\"lines\":[{\"variantId\":\"" + variant + "\",\"quantity\":1}],\"payments\":[{\"method\":\"CASH\",\"amount\":105}]}");
         assertEquals(201, sale.statusCode(), sale.body());
         assertTrue(sale.body().contains("\"gstin\":\"" + TN_GSTIN + "\"") && sale.body().contains("\"stateCode\":\"33\""), sale.body());
+        // each registration has its own consecutive series: the other GSTIN gets a letter series, still within 16 characters
+        String no1 = json(sale.body(), "invoiceNo");
+        assertTrue(no1.matches("I[A-Z]/\\d{2}-\\d{2}/\\d{6}") && no1.length() <= 16, no1);
+        var sale2 = o.post("/api/sales/invoices", "{\"shiftId\":\"" + json(sh.body(), "id") + "\",\"lines\":[{\"variantId\":\"" + variant + "\",\"quantity\":1}],\"payments\":[{\"method\":\"CASH\",\"amount\":105}]}");
+        assertEquals(201, sale2.statusCode(), sale2.body());
+        String no2 = json(sale2.body(), "invoiceNo");
+        assertEquals(no1.substring(0, no1.lastIndexOf('/') + 1), no2.substring(0, no2.lastIndexOf('/') + 1), "same series");
+        assertEquals(Integer.parseInt(no1.substring(no1.lastIndexOf('/') + 1)) + 1, Integer.parseInt(no2.substring(no2.lastIndexOf('/') + 1)), "consecutive");
+        assertEquals("1", q("SELECT count(*) FROM gst_series WHERE gstin = '" + TN_GSTIN + "'"), "one letter per GSTIN");
         String today = LocalDate.now().toString();
         var csv = o.get("/api/integrations/exports/gst-sales-register.csv?from=" + today + "&to=" + today);
         assertEquals(200, csv.statusCode(), csv.body());

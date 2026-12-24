@@ -9,8 +9,8 @@ import java.util.UUID;
 public class MigrationController {
     private final ProductImportService products;
     private final PartyImportService parties;
-    private final OpeningStockImportService openingStock; private final PartyBalanceImportService balances; private final SalesHistoryImportService history;
-    public MigrationController(ProductImportService products, PartyImportService parties, OpeningStockImportService openingStock, PartyBalanceImportService balances, SalesHistoryImportService history) { this.history = history; this.balances = balances; this.products = products; this.parties = parties; this.openingStock = openingStock; }
+    private final OpeningStockImportService openingStock; private final PartyBalanceImportService balances; private final SalesHistoryImportService history; private final LoyaltyBalanceImportService loyaltyBalances;
+    public MigrationController(ProductImportService products, PartyImportService parties, OpeningStockImportService openingStock, PartyBalanceImportService balances, SalesHistoryImportService history, LoyaltyBalanceImportService loyaltyBalances) { this.loyaltyBalances = loyaltyBalances; this.history = history; this.balances = balances; this.products = products; this.parties = parties; this.openingStock = openingStock; }
 
     /** Body is the CSV text. dryRun defaults to true so a file is always checked before anything is written. */
     @PostMapping(value = "/products", consumes = {"text/csv", "text/plain"})
@@ -34,6 +34,12 @@ public class MigrationController {
     public PartyBalanceImportService.Report importBalances(@PathVariable String kind, @RequestBody String csv,
             @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate asOf,
             @RequestParam(defaultValue = "true") boolean dryRun) { return balances.run(kind, csv, asOf, dryRun); }
+
+    /** Customers' loyalty points and store credit on the as-of date (matched by phone). Dry run by default. */
+    @PostMapping(value = "/loyalty-balances", consumes = {"text/csv", "text/plain"})
+    public LoyaltyBalanceImportService.Report importLoyaltyBalances(@RequestBody String csv,
+            @RequestParam @org.springframework.format.annotation.DateTimeFormat(iso = org.springframework.format.annotation.DateTimeFormat.ISO.DATE) java.time.LocalDate asOf,
+            @RequestParam(defaultValue = "true") boolean dryRun) { return loyaltyBalances.run(csv, asOf, dryRun); }
 
     /** Archive of invoices from the previous system (look-up and totals only; not part of this system's books). */
     @PostMapping(value = "/sales-history", consumes = {"text/csv", "text/plain"})
