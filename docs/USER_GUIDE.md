@@ -17,3 +17,11 @@ Not available in the screens yet: changing item type, tracking mode or unit of a
 - **Tables** (only when the restaurant feature is switched on with `RETAIL_FEATURES_RESTAURANT=true`): open an order for a table, add items, move items through the kitchen, and bill the table. The bill shown before payment is an estimate from current selling prices; the invoice is final. A till shift must be open at that location.
 - **Reports**: schedule a report, run it now, and download the CSV once a run shows OK.
 - **Labels**: add items and download ZPL label text for a Zebra-style printer.
+
+## Business details, invoices, importing and receiving batches
+- **Setup → Business details** (owner): shop name, legal name, PAN, GSTIN and state code. They print at the top of every invoice. The format of the GSTIN and PAN is checked and the two must agree with each other and with the state; whether the number is registered is not checked.
+- **Setup → Locations**: address and, only if a place is registered separately, its own GSTIN. Otherwise the business GSTIN is used.
+- **Invoices**: after a sale, *Print* prints only the invoice, sized for 80 mm receipt paper. The HSN code printed is the one the item had when it was sold. Your GSTIN is left off if it has not been entered.
+- **Import → Customers / Suppliers**: same as products. *Check file* lists every problem with its line number; nothing is saved unless the whole file is clean. Marketing consent is never imported.
+- **Purchasing → receiving**: for batch items enter the batch number from the pack (and the expiry date if the item expires). An expired batch cannot be received. Serial-numbered items are not received on this screen.
+- **UPI and two-step setup** now show a QR code as well as the text. Showing the UPI QR does not mean the customer paid; enter the reference only after the money arrives.

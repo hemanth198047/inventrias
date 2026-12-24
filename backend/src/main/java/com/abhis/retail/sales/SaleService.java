@@ -54,7 +54,7 @@ public class SaleService {
         UUID e = entity.currentEntityId();
         if (in.idempotencyKey() != null) {
             var existing = jdbc.sql("SELECT id FROM sale WHERE idempotency_key = :k").param("k", in.idempotencyKey()).query(UUID.class).optional();
-            if (existing.isPresent()) { SaleOut o = get(existing.get()); return new SaleOut(o.id(), o.invoiceNo(), o.soldAt(), o.locationId(), o.customerId(), o.customerName(), o.intraState(), o.taxable(), o.cgst(), o.sgst(), o.igst(), o.cess(), o.discountTotal(), o.roundOff(), o.total(), o.tendered(), o.changeGiven(), o.cashier(), o.lines(), o.payments(), true); }
+            if (existing.isPresent()) { SaleOut o = get(existing.get()); return new SaleOut(o.id(), o.invoiceNo(), o.soldAt(), o.locationId(), o.customerId(), o.customerName(), o.intraState(), o.taxable(), o.cgst(), o.sgst(), o.igst(), o.cess(), o.discountTotal(), o.roundOff(), o.total(), o.tendered(), o.changeGiven(), o.cashier(), o.lines(), o.payments(), true, o.seller(), o.customerGstin()); }
         }
         var shift = jdbc.sql("SELECT location_id, status, opened_by FROM till_shift WHERE id = :s AND entity_id = :e").param("s", in.shiftId()).param("e", e)
                 .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class)}).optional().orElseThrow(() -> new Errors.NotFound("Shift not found."));
@@ -174,8 +174,8 @@ public class SaleService {
                 .param("ig", igst).param("ce", cess).param("d", discTotal).param("r", roundOff).param("tot", total).param("te", cashTendered).param("ch", change).param("u", access.currentUserId()).param("k", in.idempotencyKey()).param("no", in.notes() == null ? "" : in.notes()).update();
         for (Out o : outs) {
             UUID lineId = jdbc.sql("""
-                    INSERT INTO sale_line(sale_id, line_no, variant_id, batch_id, quantity, unit_mrp, unit_price, discount, line_total, gst_rate_pct, cess_rate_pct, taxable, cgst, sgst, igst, cess, unit_cost, ledger_id, promotion_id)
-                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l,:pr) RETURNING id""")
+                    INSERT INTO sale_line(sale_id, line_no, variant_id, batch_id, quantity, unit_mrp, unit_price, discount, line_total, gst_rate_pct, cess_rate_pct, taxable, cgst, sgst, igst, cess, unit_cost, ledger_id, promotion_id, hsn_sac)
+                    VALUES (:s,:n,:v,:b,:q,:m,:p,:d,:lt,:g,:c,:t,:cg,:sg,:ig,:ce,:uc,:l,:pr, (SELECT p.hsn_sac FROM product_variant pv JOIN product p ON p.id = pv.product_id WHERE pv.id = :v)) RETURNING id""")
                     .param("s", saleId).param("n", o.no()).param("v", o.variant()).param("b", o.batch()).param("q", o.qty()).param("m", o.mrp()).param("p", o.price()).param("d", o.disc()).param("lt", o.total()).param("g", o.rate().gstPct()).param("c", o.rate().cessPct())
                     .param("t", o.tb().taxable().amount()).param("cg", o.tb().cgst().amount()).param("sg", o.tb().sgst().amount()).param("ig", o.tb().igst().amount()).param("ce", o.tb().cess().amount()).param("uc", o.cost()).param("l", o.ledger() == 0 ? null : o.ledger()).param("pr", o.promotionId()).query(UUID.class).single();
             if (!o.serialIds().isEmpty()) serials.markSold(o.serialIds(), lineId, o.warrantyMonths());
@@ -347,10 +347,15 @@ public class SaleService {
                 .param("i", id).param("e", entity.currentEntityId()).query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getString(2), rs.getTimestamp(3).toInstant(), rs.getObject(4, UUID.class), rs.getString(5), rs.getBoolean(6), rs.getBigDecimal(7), rs.getBigDecimal(8), rs.getBigDecimal(9),
                         rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getBigDecimal(12), rs.getBigDecimal(13), rs.getBigDecimal(14), rs.getBigDecimal(15), rs.getBigDecimal(16), rs.getString(17)}).optional().orElseThrow(() -> new Errors.NotFound("Sale not found."));
         access.requireAt("sale.read", (UUID) o[0]);
-        var lines = jdbc.sql("SELECT l.id, l.line_no, l.variant_id, v.sku::text, p.name, l.batch_id, b.batch_no, l.quantity, l.unit_mrp, l.unit_price, l.discount, l.line_total, l.gst_rate_pct, l.taxable, l.returned_qty FROM sale_line l JOIN product_variant v ON v.id = l.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN batch b ON b.id = l.batch_id WHERE l.sale_id = :i ORDER BY l.line_no")
-                .param("i", id).query((rs, n) -> new SaleLineOut(rs.getObject(1, UUID.class), rs.getInt(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getBigDecimal(12), rs.getBigDecimal(13), rs.getBigDecimal(14), rs.getBigDecimal(15))).list();
+        var lines = jdbc.sql("SELECT l.id, l.line_no, l.variant_id, v.sku::text, p.name, l.batch_id, b.batch_no, l.quantity, l.unit_mrp, l.unit_price, l.discount, l.line_total, l.gst_rate_pct, l.taxable, l.returned_qty, l.hsn_sac FROM sale_line l JOIN product_variant v ON v.id = l.variant_id JOIN product p ON p.id = v.product_id LEFT JOIN batch b ON b.id = l.batch_id WHERE l.sale_id = :i ORDER BY l.line_no")
+                .param("i", id).query((rs, n) -> new SaleLineOut(rs.getObject(1, UUID.class), rs.getInt(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getObject(6, UUID.class), rs.getString(7), rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getBigDecimal(12), rs.getBigDecimal(13), rs.getBigDecimal(14), rs.getBigDecimal(15), rs.getString(16))).list();
         var pays = jdbc.sql("SELECT method, amount, reference, verification FROM sale_payment WHERE sale_id = :i ORDER BY method").param("i", id).query((rs, n) -> new SalePaymentOut(rs.getString(1), rs.getBigDecimal(2), rs.getString(3), rs.getString(4))).list();
-        return new SaleOut(id, (String) o[1], (Instant) o[2], (UUID) o[0], (UUID) o[3], (String) o[4], (Boolean) o[5], (BigDecimal) o[6], (BigDecimal) o[7], (BigDecimal) o[8], (BigDecimal) o[9], (BigDecimal) o[10], (BigDecimal) o[11], (BigDecimal) o[12], (BigDecimal) o[13], (BigDecimal) o[14], (BigDecimal) o[15], (String) o[16], lines, pays, false);
+        return new SaleOut(id, (String) o[1], (Instant) o[2], (UUID) o[0], (UUID) o[3], (String) o[4], (Boolean) o[5], (BigDecimal) o[6], (BigDecimal) o[7], (BigDecimal) o[8], (BigDecimal) o[9], (BigDecimal) o[10], (BigDecimal) o[11], (BigDecimal) o[12], (BigDecimal) o[13], (BigDecimal) o[14], (BigDecimal) o[15], (String) o[16], lines, pays, false, seller((UUID) o[0]), o[3] == null ? null : jdbc.sql("SELECT gstin FROM customer WHERE id = :c").param("c", o[3]).query((rs, n) -> new String[]{rs.getString(1)}).optional().map(a -> a[0]).orElse(null));
+    }
+
+    private Seller seller(UUID locationId) {
+        return jdbc.sql("SELECT coalesce(l.gstin, e.gstin), coalesce(nullif(e.legal_name, ''), e.name), concat_ws(', ', nullif(l.address_line1, ''), nullif(l.address_line2, ''), nullif(l.city, ''), nullif(l.postal_code, '')), coalesce(l.state_code, e.state_code), l.name FROM location l JOIN org_entity e ON e.id = l.entity_id WHERE l.id = :l")
+                .param("l", locationId).query((rs, n) -> new Seller(rs.getString(2), rs.getString(1), rs.getString(3), rs.getString(4), rs.getString(5))).optional().orElse(null);
     }
 
     public Page<SaleSummary> list(String q, UUID customerId, LocalDate from, LocalDate to, int limit, int offset) {

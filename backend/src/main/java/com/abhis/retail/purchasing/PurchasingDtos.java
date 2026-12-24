@@ -25,7 +25,8 @@ public final class PurchasingDtos {
     public record PoIn(@NotNull UUID locationId, @NotNull UUID supplierId, LocalDate orderDate, LocalDate expectedDate, String notes,
                        @NotEmpty @Valid List<PoLineIn> lines) {}
     public record PoLineOut(UUID id, int lineNo, UUID variantId, String sku, String name, BigDecimal orderedQty, BigDecimal receivedQty,
-                            BigDecimal unitCost, BigDecimal gstRatePct, BigDecimal cessRatePct, BigDecimal taxable, BigDecimal taxAmount) {}
+                            BigDecimal unitCost, BigDecimal gstRatePct, BigDecimal cessRatePct, BigDecimal taxable, BigDecimal taxAmount,
+                            String trackingMode, boolean expiryTracked) {}
     public record PoOut(UUID id, String poNumber, String status, UUID locationId, UUID supplierId, String supplierName, LocalDate orderDate,
                         LocalDate expectedDate, String notes, BigDecimal taxableTotal, BigDecimal taxTotal, BigDecimal grandTotal,
                         List<PoLineOut> lines, int version) {}

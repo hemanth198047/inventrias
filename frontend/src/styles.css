@@ -33,4 +33,10 @@ td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
 .total { font-size:1.6rem; font-weight:700; text-align:right; }
 .tag { display:inline-block; padding:.05rem .45rem; border-radius:99px; background:#eceee9; font-size:.78rem; }
 .receipt { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:.85rem; white-space:pre-wrap; }
-@media print { nav, .noprint { display:none !important; } .card { border:0; } }
+@media print {
+  nav, .noprint { display:none !important; } .card { border:0; }
+  @page { margin: 4mm; }
+  /* When an invoice is on screen, print only the invoice (sized for 80 mm paper). */
+  main:has(> .receipt-sheet) > :not(.receipt-sheet) { display:none !important; }
+  .receipt-sheet { padding:0; box-shadow:none; } .receipt-sheet header h2 { font-size:1rem; } .receipt-sheet .receipt { font-size:11px; width:80mm; margin:0; }
+}

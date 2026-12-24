@@ -28,6 +28,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Errors.NotFound.class) ProblemDetail notFound(Errors.NotFound e) { return problem(HttpStatus.NOT_FOUND, "Not found", e.getMessage()); }
     @ExceptionHandler(Errors.Unauthorized.class) ProblemDetail unauthorizedCall(Errors.Unauthorized e) { return problem(HttpStatus.UNAUTHORIZED, "Unauthorized", "The request could not be authenticated."); }
+    @ExceptionHandler(Errors.Mfa.class) ProblemDetail mfa(Errors.Mfa e) { ProblemDetail p = problem(HttpStatus.UNAUTHORIZED, "Second step needed", e.getMessage()); p.setProperty("code", e.code); return p; }
     @ExceptionHandler(Errors.Conflict.class) ProblemDetail conflict(Errors.Conflict e) { return problem(HttpStatus.CONFLICT, "Conflict", e.getMessage()); }
     @ExceptionHandler({Errors.Invalid.class, IllegalArgumentException.class})
     ProblemDetail invalid(RuntimeException e) { return problem(HttpStatus.UNPROCESSABLE_ENTITY, "Please check the details", e.getMessage()); }

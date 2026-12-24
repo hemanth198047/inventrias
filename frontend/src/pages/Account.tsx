@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { post } from '../api/client';
 import { useAuth } from '../auth';
+import { QrCode } from '../components/QrCode';
 import { Card, Field, Notice, errText } from '../components/ui';
 
 export default function AccountPage() {
@@ -23,9 +24,10 @@ export default function AccountPage() {
           <Field label="Current code or a recovery code"><input value={code} onChange={(e) => setCode(e.target.value)} autoComplete="one-time-code" /></Field>
           <button className="danger" disabled={!pw || !code} onClick={() => void run(async () => { await post('/api/auth/mfa/disable', { password: pw, code: code.trim() }); setPw(''); setCode(''); setOk('Two-step sign-in is off.'); await refresh(); })}>Turn off</button></div>
       </>) : setup ? (<>
-        <p>1. In an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password…) choose <i>Enter a setup key</i> and type this key. Use <i>Time based</i>.</p>
+        <p>1. In an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis, 1Password…) scan this code, or choose <i>Enter a setup key</i> and type the key below it. Use <i>Time based</i>.</p>
+        <QrCode text={setup.otpauthUri} label="Two-step sign-in setup code" size={180} />
         <pre className="receipt" aria-label="Setup key">{setup.secret.replace(/(.{4})/g, '$1 ').trim()}</pre>
-        <p className="muted">Phone apps that scan QR codes can also open this link: <code style={{ wordBreak: 'break-all' }}>{setup.otpauthUri}</code></p>
+        
         <p>2. Type the 6-digit code the app shows now.</p>
         <div className="row"><Field label="Code"><input value={code} onChange={(e) => setCode(e.target.value)} inputMode="numeric" autoComplete="one-time-code" /></Field>
           <button className="primary" disabled={code.trim().length < 6} onClick={() => void run(async () => { const r = await post<{ codes: string[] }>('/api/auth/mfa/enable', { code: code.trim() }); setCodes(r.codes); setSetup(null); setCode(''); })}>Turn on</button>

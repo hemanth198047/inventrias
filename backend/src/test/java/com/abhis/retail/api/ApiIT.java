@@ -67,6 +67,7 @@ class ApiIT extends AbstractApiIT {
         assertEquals(200, r.statusCode(), r.body());
         assertTrue(r.body().contains("catalogue.write"));
         assertEquals(200, c.get("/api/auth/me").statusCode());
+        assertTrue(c.get("/api/auth/me").body().contains("\"restaurantEnabled\":false"), "restaurant is off unless the flag is set");
     }
 
     @Test @Order(6) void ownerCreatesProductAndLooksItUpByGeneratedBarcode() throws Exception {

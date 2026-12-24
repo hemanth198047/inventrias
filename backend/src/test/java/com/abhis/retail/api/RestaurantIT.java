@@ -30,6 +30,10 @@ class RestaurantIT extends AbstractApiIT {
         return v;
     }
 
+    @Test @Order(0) void meReportsTheFeatureFlag() throws Exception {
+        assertTrue(owner().get("/api/auth/me").body().contains("\"restaurantEnabled\":true"));
+    }
+
     @Test @Order(1) void setup() throws Exception {
         String entity = q("SELECT id FROM org_entity LIMIT 1");
         x("INSERT INTO location(entity_id, code, name, location_type, state_code) VALUES ('" + entity + "','RST-A','Cafe','STORE','29')");

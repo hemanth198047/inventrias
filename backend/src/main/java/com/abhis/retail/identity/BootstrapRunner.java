@@ -23,14 +23,15 @@ import java.util.UUID;
 public class BootstrapRunner implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(BootstrapRunner.class);
     private final UserRepository users; private final JdbcClient jdbc; private final PasswordEncoder encoder; private final AuditService audit;
-    private final String entityName, ownerUsername, ownerPassword;
+    private final String entityName, ownerUsername, ownerPassword; private final boolean ownerMustChange;
 
     public BootstrapRunner(UserRepository users, JdbcClient jdbc, PasswordEncoder encoder, AuditService audit,
                            @Value("${retail.bootstrap.entity-name}") String entityName,
                            @Value("${retail.bootstrap.owner-username}") String ownerUsername,
-                           @Value("${retail.bootstrap.owner-password:}") String ownerPassword) {
+                           @Value("${retail.bootstrap.owner-password:}") String ownerPassword,
+                           @Value("${retail.bootstrap.owner-must-change:true}") boolean ownerMustChange) {
         this.users = users; this.jdbc = jdbc; this.encoder = encoder; this.audit = audit;
-        this.entityName = entityName; this.ownerUsername = ownerUsername; this.ownerPassword = ownerPassword;
+        this.entityName = entityName; this.ownerUsername = ownerUsername; this.ownerPassword = ownerPassword; this.ownerMustChange = ownerMustChange;
     }
 
     @Override
@@ -49,7 +50,7 @@ public class BootstrapRunner implements ApplicationRunner {
         }
         var problems = PasswordPolicy.problems(ownerPassword, ownerUsername);
         if (!problems.isEmpty()) { log.error("BOOTSTRAP_OWNER_PASSWORD rejected: {} Owner NOT created.", String.join(" ", problems)); return; }
-        UUID id = users.create(ownerUsername, "Owner", encoder.encode(ownerPassword), true);
+        UUID id = users.create(ownerUsername, "Owner", encoder.encode(ownerPassword), ownerMustChange);
         users.assignRole(id, "OWNER", null, null);
         audit.recordAs(null, "system", "BOOTSTRAP_OWNER_CREATED", "user", id.toString(), null, Map.of("username", ownerUsername));
         log.info("Owner account '{}' created. A password change is required at first sign-in.", ownerUsername);

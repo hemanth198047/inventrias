@@ -47,6 +47,11 @@ retail:
     entity-name: ${BOOTSTRAP_ENTITY_NAME:My Business}
     owner-username: ${BOOTSTRAP_OWNER_USERNAME:owner}
     owner-password: ${BOOTSTRAP_OWNER_PASSWORD:}
+    owner-must-change: ${BOOTSTRAP_OWNER_MUST_CHANGE:true}
+  security:
+    # 32 random bytes, base64. Needed to enrol two-step sign-in; generate with: openssl rand -base64 32. Keep it outside source control.
+    mfa-key: ${MFA_ENCRYPTION_KEY:}
+    mfa-issuer: ${MFA_ISSUER:Retail platform}
   login:
     max-failures: 5
     lock-minutes: 15

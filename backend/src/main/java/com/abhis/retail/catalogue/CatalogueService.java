@@ -206,6 +206,28 @@ public class CatalogueService {
         return get(id);
     }
 
+    /** Changes the standard MRP, cost and selling price of one variant. Never touches sales already made or stock already costed. */
+    @Transactional
+    public ProductDetail updatePrices(UUID variantId, PriceUpdate u) {
+        access.requireGlobal("catalogue.write");
+        requireScale(u.standardMrp(), 2, "MRP"); requireScale(u.standardSellingPrice(), 2, "Selling price"); requireScale(u.standardCost(), 4, "Cost");
+        for (BigDecimal v : new BigDecimal[]{u.standardMrp(), u.standardSellingPrice(), u.standardCost()}) if (v != null && v.signum() < 0) throw new Errors.Invalid("Prices cannot be negative.");
+        if (u.standardMrp() != null && u.standardSellingPrice() != null && u.standardSellingPrice().compareTo(u.standardMrp()) > 0) throw new Errors.Invalid("Selling price cannot be higher than MRP.");
+        var old = jdbc.sql("SELECT product_id, standard_mrp, standard_cost, standard_selling_price FROM product_variant WHERE id = :id AND entity_id = :e")
+                .param("id", variantId).param("e", entity.currentEntityId())
+                .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getBigDecimal(2), rs.getBigDecimal(3), rs.getBigDecimal(4)}).optional()
+                .orElseThrow(() -> new Errors.NotFound("No such item."));
+        int rows = jdbc.sql("UPDATE product_variant SET standard_mrp = :m, standard_cost = :c, standard_selling_price = :p WHERE id = :id AND version = :v")
+                .param("m", u.standardMrp()).param("c", u.standardCost()).param("p", u.standardSellingPrice()).param("id", variantId).param("v", u.version()).update();
+        if (rows == 0) throw new Errors.Conflict("This item's prices were changed by someone else. Reload and try again.");
+        Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("oldMrp", String.valueOf(old[1])); detail.put("newMrp", fmt(u.standardMrp(), 2));
+        detail.put("oldCost", String.valueOf(old[2])); detail.put("newCost", fmt(u.standardCost(), 4));
+        detail.put("oldPrice", String.valueOf(old[3])); detail.put("newPrice", fmt(u.standardSellingPrice(), 2));
+        audit.record("VARIANT_PRICES_CHANGED", "variant", variantId.toString(), null, detail);
+        return get((UUID) old[0]);
+    }
+
     @Transactional
     public ProductDetail changeLifecycle(UUID id, LifecycleChange c) {
         access.requireGlobal("catalogue.lifecycle");
@@ -312,6 +334,8 @@ public class CatalogueService {
         if (ownership != null && !OWNERSHIP.contains(ownership)) throw new Errors.Invalid("Unknown ownership type.");
         if (warranty != null && (warranty < 0 || warranty > 600)) throw new Errors.Invalid("Warranty must be between 0 and 600 months.");
     }
+    private static String fmt(BigDecimal v, int scale) { return v == null ? "null" : v.setScale(scale, java.math.RoundingMode.UNNECESSARY).toPlainString(); }
+
     private static void requireScale(BigDecimal v, int scale, String label) {
         if (v == null) return;
         if (v.signum() < 0) throw new Errors.Invalid(label + " cannot be negative.");

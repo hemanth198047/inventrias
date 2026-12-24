@@ -27,8 +27,8 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   return <label className="field"><span>{label}</span>{children}{hint && <small className="muted">{hint}</small>}</label>;
 }
 
-export function Card({ title, children, actions }: { title?: string; children: ReactNode; actions?: ReactNode }) {
-  return <section className="card">{(title || actions) && <header><h2>{title}</h2><div>{actions}</div></header>}{children}</section>;
+export function Card({ title, children, actions, className }: { title?: string; children: ReactNode; actions?: ReactNode; className?: string }) {
+  return <section className={className ? `card ${className}` : 'card'}>{(title || actions) && <header><h2>{title}</h2><div>{actions}</div></header>}{children}</section>;
 }
 
 export function Table({ head, rows, empty = 'Nothing to show.' }: { head: string[]; rows: ReactNode[][]; empty?: string }) {

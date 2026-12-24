@@ -2,7 +2,7 @@
 _Last updated: 2026-12-23. Update at the end of every working session._
 
 ## Where things are
-Project root `/mnt/user-data/outputs/retail-platform` (git repo). Only this folder is durable. **Uncommitted work:** `frontend/`, `infra/`, `scripts/*.sh|*.bat`, `.env.example`, `README.md`, `docs/*`, and the backend changes since the Phase 9 commit (two-step sign-in V13, user administration + session guard V14, CSV import, tests). An automatic safety check once blocked a commit of the infra files; commit only when the owner asks for it explicitly.
+Project root `/mnt/user-data/outputs/retail-platform` (git repo). Only this folder is durable. **Committed (cfe2337, 2026-12-23):** `frontend/`, `infra/`, `scripts/`, `docs/` as they were then. **Uncommitted:** all backend changes since Phase 9 (V13 two-step sign-in, V14 user administration + session guard, V15 invoice print details, CSV imports, entity settings, batch fix, tests), `README.md`, `.env.example`, and frontend/docs changes made after cfe2337. An automatic safety check once blocked a commit of the infra files; commit only when the owner asks for it explicitly.
 
 ## Build and test (commands actually used)
 ```
@@ -17,7 +17,7 @@ mkdir /home/claude/fe && cp -r frontend/. /home/claude/fe && cd /home/claude/fe 
 Run scripts with `bash scripts/x.sh` (mount is noexec).
 
 ## State
-Backend: phases 1–9 plus two-step sign-in, user administration, session guard, CSV import. Last full run: 51 unit + 139 integration, 0 failures. Frontend: sign-in (with 2-step), forced password change, My account, counter, returns, dashboard, catalogue (create/activate/edit details, variants, barcodes and prices), tables (restaurant, flag-gated), loyalty redeem/adjust, books (P&L, trial balance, expenses), offers and loyalty, reports (schedule/run/CSV), labels (ZPL), import, stock, purchasing, transfers/counts, buyer, setup (tills/suppliers/customers), users, admin. 32 frontend tests pass; build OK; main flows verified in headless Chrome.
+Backend: phases 1–9 plus two-step sign-in, user administration, session guard, CSV import. Last full run: 51 unit + 155 integration, 0 failures. Also: customer/supplier import, batch receiving, QR codes, invoice details (seller, HSN snapshot), business/location settings, committed smoke test `frontend/e2e/smoke.mjs`. Frontend: sign-in (with 2-step), forced password change, My account, counter, returns, dashboard, catalogue (create/activate/edit details, variants, barcodes and prices), tables (restaurant, flag-gated), loyalty redeem/adjust, books (P&L, trial balance, expenses), offers and loyalty, reports (schedule/run/CSV), labels (ZPL), import, stock, purchasing, transfers/counts, buyer, setup (tills/suppliers/customers), users, admin. 41 frontend tests pass; build OK; main flows verified in headless Chrome.
 
 ## Next
 1. Commit when asked.

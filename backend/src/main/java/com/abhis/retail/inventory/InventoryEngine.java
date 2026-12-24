@@ -68,8 +68,9 @@ public class InventoryEngine {
         if (!item.trackingMode().equals("BATCH") && p.batchId() != null) throw new Errors.Invalid("This item is not batch-tracked.");
         boolean inflow = p.delta().signum() > 0;
         if (p.batchId() != null) {
+            // Wrapped in an array: a NULL expiry would otherwise make optional() look like "no such batch".
             LocalDate expiry = jdbc.sql("SELECT expiry_date FROM batch WHERE id = :b AND variant_id = :v AND entity_id = :e").param("b", p.batchId()).param("v", p.variantId()).param("e", e)
-                    .query((rs, n) -> rs.getObject(1, LocalDate.class)).optional().orElseThrow(() -> new Errors.Invalid("That batch does not belong to this item."));
+                    .query((rs, n) -> new LocalDate[]{rs.getObject(1, LocalDate.class)}).optional().orElseThrow(() -> new Errors.Invalid("That batch does not belong to this item."))[0];
             if (item.expiryTracked() && expiry == null) throw new Errors.Invalid("This item expires, so its batch needs an expiry date.");
             if (inflow && (p.type() == Type.PURCHASE_RECEIPT || p.type() == Type.OPENING) && expiry != null && expiry.isBefore(LocalDate.now())) throw new Errors.Invalid("That batch has already expired and cannot be received into stock.");
         }

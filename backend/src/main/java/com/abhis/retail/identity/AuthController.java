@@ -30,16 +30,21 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/auth")
 public class AuthController {
-    public record LoginRequest(@NotBlank String username, @NotBlank String password) {}
+    public record LoginRequest(@NotBlank String username, @NotBlank String password, String otp) {}
+    public record CodeRequest(@NotBlank String code) {}
+    public record DisableRequest(@NotBlank String password, @NotBlank String code) {}
+    public record RecoveryCodes(java.util.List<String> codes) {}
     public record ChangePasswordRequest(@NotBlank String currentPassword, @NotBlank String newPassword) {}
-    public record Me(UUID id, String username, String displayName, boolean mustChangePassword, Set<String> permissions, boolean hasAllLocationAccess) {}
+    public record Me(UUID id, String username, String displayName, boolean mustChangePassword, Set<String> permissions, boolean hasAllLocationAccess, boolean mfaEnabled, boolean restaurantEnabled) {}
 
     private final AuthenticationManager authManager; private final UserRepository users; private final AccessService access;
-    private final AuditService audit; private final PasswordEncoder encoder; private final int maxFailures; private final int lockMinutes;
+    private final AuditService audit; private final MfaService mfa; private final PasswordEncoder encoder; private final int maxFailures; private final int lockMinutes; private final boolean restaurantEnabled;
 
-    public AuthController(AuthenticationManager authManager, UserRepository users, AccessService access, AuditService audit, PasswordEncoder encoder,
-                          @Value("${retail.login.max-failures:5}") int maxFailures, @Value("${retail.login.lock-minutes:15}") int lockMinutes) {
-        this.authManager = authManager; this.users = users; this.access = access; this.audit = audit;
+    public AuthController(AuthenticationManager authManager, UserRepository users, AccessService access, AuditService audit, MfaService mfa, PasswordEncoder encoder,
+                          @Value("${retail.login.max-failures:5}") int maxFailures, @Value("${retail.login.lock-minutes:15}") int lockMinutes,
+                          @Value("${retail.features.restaurant:false}") boolean restaurantEnabled) {
+        this.restaurantEnabled = restaurantEnabled;
+        this.authManager = authManager; this.users = users; this.access = access; this.audit = audit; this.mfa = mfa;
         this.encoder = encoder; this.maxFailures = maxFailures; this.lockMinutes = lockMinutes;
     }
 
@@ -57,12 +62,21 @@ public class AuthController {
             throw e; // generic 401: never reveal whether the user exists or is locked
         }
         UserPrincipal principal = (UserPrincipal) auth.getPrincipal();
+        if (mfa.enabled(principal.id())) {
+            if (req.otp() == null || req.otp().isBlank()) throw new Errors.Mfa("MFA_REQUIRED", "Enter the 6-digit code from your authenticator app (or a recovery code).");
+            if (!mfa.verify(principal.id(), req.otp())) {
+                users.recordFailure(req.username(), maxFailures, lockMinutes);
+                audit.recordAs(principal.id(), principal.getUsername(), "LOGIN_FAILED", "user", principal.id().toString(), null, Map.of("reason", "second step"));
+                throw new Errors.Mfa("MFA_INVALID", "That code was not accepted.");
+            }
+        }
         users.recordSuccess(principal.id());
         if (request.getSession(false) != null) request.changeSessionId(); // session-fixation defence
         SecurityContext ctx = SecurityContextHolder.getContextHolderStrategy().createEmptyContext();
         ctx.setAuthentication(auth);
         SecurityContextHolder.getContextHolderStrategy().setContext(ctx);
         new HttpSessionSecurityContextRepository().saveContext(ctx, request, response);
+        request.getSession().setAttribute(com.abhis.retail.config.SessionGuardFilter.AUTH_AT, java.time.Instant.now());
         audit.recordAs(principal.id(), principal.getUsername(), "LOGIN", "user", principal.id().toString(), null, Map.of());
         return me();
     }
@@ -77,7 +91,7 @@ public class AuthController {
             if (policy.hasAnywhere(code)) perms.add(code);
             if (policy.canGlobally(code)) allLoc = true;
         }
-        return new Me(p.id(), p.getUsername(), p.displayName(), p.mustChangePassword(), perms, allLoc);
+        return new Me(p.id(), p.getUsername(), p.displayName(), p.mustChangePassword(), perms, allLoc, mfa.enabled(p.id()), restaurantEnabled);
     }
 
     @PostMapping("/change-password")
@@ -92,5 +106,38 @@ public class AuthController {
         HttpSession s = request.getSession(false);
         if (s != null) s.invalidate();
         SecurityContextHolder.clearContext();
+    }
+
+    @PostMapping("/mfa/setup")
+    public MfaService.Setup mfaSetup() {
+        UserPrincipal p = access.currentUser();
+        MfaService.Setup s = mfa.begin(p.id(), p.getUsername());
+        audit.record("MFA_SETUP_STARTED", "user", p.id().toString(), null, Map.of());
+        return s;
+    }
+
+    @PostMapping("/mfa/enable")
+    public RecoveryCodes mfaEnable(@Valid @RequestBody CodeRequest req) {
+        UserPrincipal p = access.currentUser();
+        var codes = mfa.enable(p.id(), req.code());
+        audit.record("MFA_ENABLED", "user", p.id().toString(), null, Map.of());
+        return new RecoveryCodes(codes);
+    }
+
+    @PostMapping("/mfa/disable") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void mfaDisable(@Valid @RequestBody DisableRequest req) {
+        UserPrincipal p = access.currentUser();
+        if (!encoder.matches(req.password(), users.passwordHash(p.id()))) throw new Errors.Invalid("Your password is not correct.");
+        if (!mfa.verify(p.id(), req.code())) throw new Errors.Invalid("That code was not accepted.");
+        mfa.disable(p.id());
+        audit.record("MFA_DISABLED", "user", p.id().toString(), null, Map.of());
+    }
+
+    /** For someone who lost their phone and recovery codes. Needs the user-management permission at every location; the user then enrols again. */
+    @PostMapping("/mfa/reset/{userId}") @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void mfaReset(@PathVariable UUID userId) {
+        access.requireGlobal("user.manage");
+        mfa.disable(userId);
+        audit.record("MFA_RESET", "user", userId.toString(), null, Map.of());
     }
 }

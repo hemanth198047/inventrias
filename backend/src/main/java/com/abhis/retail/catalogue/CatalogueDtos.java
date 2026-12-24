@@ -26,6 +26,7 @@ public final class CatalogueDtos {
     public record ProductUpdate(@NotBlank @Size(max = 200) String name, @Size(max = 2000) String description,
                                 UUID categoryId, UUID brandId, String hsnSac, UUID taxClassId,
                                 String ownershipModel, Integer warrantyMonths, int version) {}
+    public record PriceUpdate(BigDecimal standardMrp, BigDecimal standardCost, BigDecimal standardSellingPrice, int version) {}
     public record LifecycleChange(@NotBlank String to, int version) {}
     public record NameIn(@NotBlank @Size(max = 100) String name, UUID parentId) {}
 

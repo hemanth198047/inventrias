@@ -121,10 +121,10 @@ public class PurchaseOrderService {
                 .orElseThrow(() -> new Errors.NotFound("Purchase order not found."));
         access.requireAt("purchase.read", (UUID) h[0]);
         var lines = jdbc.sql("""
-                SELECT l.id, l.line_no, l.variant_id, v.sku::text, p.name, l.ordered_qty, l.received_qty, l.unit_cost, l.gst_rate_pct, l.cess_rate_pct, l.taxable, l.tax_amount
+                SELECT l.id, l.line_no, l.variant_id, v.sku::text, p.name, l.ordered_qty, l.received_qty, l.unit_cost, l.gst_rate_pct, l.cess_rate_pct, l.taxable, l.tax_amount, p.tracking_mode, p.expiry_tracked
                 FROM purchase_order_line l JOIN product_variant v ON v.id = l.variant_id JOIN product p ON p.id = v.product_id WHERE l.po_id = :id ORDER BY l.line_no""").param("id", id)
                 .query((rs, n) -> new PoLineOut(rs.getObject(1, UUID.class), rs.getInt(2), rs.getObject(3, UUID.class), rs.getString(4), rs.getString(5), rs.getBigDecimal(6), rs.getBigDecimal(7),
-                        rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getBigDecimal(12))).list();
+                        rs.getBigDecimal(8), rs.getBigDecimal(9), rs.getBigDecimal(10), rs.getBigDecimal(11), rs.getBigDecimal(12), rs.getString(13), rs.getBoolean(14))).list();
         return new PoOut(id, (String) h[3], (String) h[4], (UUID) h[0], (UUID) h[1], (String) h[2], (LocalDate) h[5], (LocalDate) h[6], (String) h[7], (BigDecimal) h[8], (BigDecimal) h[9], (BigDecimal) h[10], lines, (Integer) h[11]);
     }
 

@@ -4,14 +4,15 @@ import { lookupOne } from '../api/lookup';
 import { cartReducer, previewTotal, toSaleLines } from '../lib/cart';
 import { formatINR, parsePaise, toDecimal } from '../lib/money';
 import { enqueueSale, newClientSaleId, queueSize, syncQueue, type SyncResponse } from '../lib/offlineQueue';
+import { receiptText, type ReceiptSale } from '../lib/receipt';
+import { QrCode } from '../components/QrCode';
 import { Card, DataState, Field, Notice, Table, errText, money, qty, useAsync, when } from '../components/ui';
 
 interface Loc { id: string; code: string; name: string; }
 interface Till { id: string; code: string; name: string; openShiftId?: string; }
 interface Shift { id: string; tillCode: string; status: string; openedAt: string; openingFloat: number; expectedCash?: number; countedCash?: number; variance?: number; }
 interface Customer { id: string; name: string; phone?: string; }
-interface SaleOut { id: string; invoiceNo: string; soldAt: string; total: number; taxable: number; cgst: number; sgst: number; igst: number; roundOff: number; tendered: number; changeGiven: number; cashier: string; customerName?: string;
-  lines: { name: string; sku: string; quantity: number; unitPrice: number; lineTotal: number }[]; payments: { method: string; amount: number; reference?: string; verification?: string }[]; }
+interface SaleOut extends ReceiptSale { id: string; tendered: number; }
 interface Pay { method: 'CASH' | 'UPI' | 'CARD' | 'CREDIT' | 'STORE_CREDIT'; amount: string; reference: string; }
 
 export default function PosPage() {
@@ -171,19 +172,14 @@ function UpiHelper({ pays }: { pays: Pay[] }) {
   async function show() { setErr(''); try { setPayload(await get('/api/sales/upi-payload' + qs({ amount: toDecimal(parsePaise(upi!.amount)) }))); } catch (e) { setErr(errText(e)); } }
   if (!upi) return null;
   return (<div>
-    <button onClick={() => void show()}>Show UPI payment link</button>{err && <Notice kind="error">{err}</Notice>}
-    {payload && <Notice kind="warn"><code style={{ wordBreak: 'break-all' }}>{payload.payload}</code><br />{payload.warning ?? 'Showing this does not mean the customer paid. Check your bank app and enter the reference when the money arrives.'}</Notice>}
+    <button onClick={() => void show()}>Show UPI QR and link</button>{err && <Notice kind="error">{err}</Notice>}
+    {payload && <Notice kind="warn"><QrCode text={payload.payload} label={`UPI payment QR for ${upi.amount} rupees`} /><br /><code style={{ wordBreak: 'break-all' }}>{payload.payload}</code><br />{payload.warning ?? 'Showing this does not mean the customer paid. Check your bank app and enter the reference when the money arrives.'}</Notice>}
   </div>);
 }
 
 function Receipt({ sale, onDone }: { sale: SaleOut; onDone: () => void }) {
-  return (<Card title={`Invoice ${sale.invoiceNo}`} actions={<span className="noprint"><button onClick={() => window.print()}>Print</button> <button className="primary" onClick={onDone}>Next customer</button></span>}>
-    <div className="receipt">
-      {`${when(sale.soldAt)}  ·  ${sale.cashier}${sale.customerName ? `  ·  ${sale.customerName}` : ''}\n\n`}
-      {sale.lines.map((l) => `${l.name} (${l.sku})\n   ${qty(l.quantity)} × ${money(l.unitPrice)} = ${money(l.lineTotal)}\n`).join('')}
-      {`\nTaxable ${money(sale.taxable)}   CGST ${money(sale.cgst)}   SGST ${money(sale.sgst)}   IGST ${money(sale.igst)}\nRound-off ${money(sale.roundOff)}\nTOTAL ${money(sale.total)}\n\n`}
-      {sale.payments.map((p) => `${p.method} ${money(p.amount)}${p.reference ? ` ref ${p.reference}` : ''}${p.verification === 'MANUAL_CONFIRMED_BY_CASHIER' ? ' (confirmed by cashier)' : ''}\n`).join('')}
-      {sale.changeGiven > 0 ? `Change ${money(sale.changeGiven)}\n` : ''}
-    </div>
+  return (<Card title="Invoice" className="receipt-sheet" actions={<span className="noprint"><button onClick={() => window.print()}>Print</button> <button className="primary" onClick={onDone}>Next customer</button></span>}>
+    <pre className="receipt" aria-label={`Invoice ${sale.invoiceNo}`}>{receiptText(sale, { money, qty, when })}</pre>
+    {!sale.seller?.gstin && <p className="muted noprint">Your GSTIN is not set, so it is not on this invoice. The owner can add it in the entity and location settings.</p>}
   </Card>);
 }

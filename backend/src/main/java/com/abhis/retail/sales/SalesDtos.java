@@ -31,11 +31,13 @@ public final class SalesDtos {
     public record SaleIn(@NotNull UUID shiftId, UUID customerId, @NotEmpty @Valid List<SaleLineIn> lines, @NotEmpty @Valid List<PaymentIn> payments,
                          @Size(max = 80) String idempotencyKey, String notes) {}
     public record SaleLineOut(UUID id, int lineNo, UUID variantId, String sku, String name, UUID batchId, String batchNo, BigDecimal quantity, BigDecimal unitMrp, BigDecimal unitPrice,
-                              BigDecimal discount, BigDecimal lineTotal, BigDecimal gstRatePct, BigDecimal taxable, BigDecimal returnedQty) {}
+                              BigDecimal discount, BigDecimal lineTotal, BigDecimal gstRatePct, BigDecimal taxable, BigDecimal returnedQty, String hsnSac) {}
+    /** Who is selling, as recorded in the entity and location settings. Printed on the invoice; blank fields mean the owner has not filled them in. */
+    public record Seller(String legalName, String gstin, String address, String stateCode, String locationName) {}
     public record SalePaymentOut(String method, BigDecimal amount, String reference, String verification) {}
     public record SaleOut(UUID id, String invoiceNo, Instant soldAt, UUID locationId, UUID customerId, String customerName, boolean intraState, BigDecimal taxable,
                           BigDecimal cgst, BigDecimal sgst, BigDecimal igst, BigDecimal cess, BigDecimal discountTotal, BigDecimal roundOff, BigDecimal total,
-                          BigDecimal tendered, BigDecimal changeGiven, String cashier, List<SaleLineOut> lines, List<SalePaymentOut> payments, boolean duplicate) {}
+                          BigDecimal tendered, BigDecimal changeGiven, String cashier, List<SaleLineOut> lines, List<SalePaymentOut> payments, boolean duplicate, Seller seller, String customerGstin) {}
     public record SaleSummary(UUID id, String invoiceNo, Instant soldAt, String customerName, BigDecimal total, String cashier) {}
 
     public record ReturnLineIn(@NotNull UUID saleLineId, @NotNull BigDecimal quantity, @NotBlank String disposition, java.util.List<String> serials) {}

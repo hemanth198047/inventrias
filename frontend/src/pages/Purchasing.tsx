@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { get, post, qs } from '../api/client';
 import { lookupOne } from '../api/lookup';
 import { useAuth } from '../auth';
@@ -7,7 +7,7 @@ import { Card, DataState, Field, Notice, Table, errText, money, qty, useAsync } 
 interface Supplier { id: string; code: string; name: string; paymentTermsDays: number; active: boolean; }
 interface Loc { id: string; code: string; name: string; }
 interface PoSummary { id: string; poNumber: string; status: string; supplierName: string; orderDate: string; grandTotal: number; }
-interface PoLine { id: string; variantId: string; sku: string; name: string; orderedQty: number; receivedQty: number; unitCost: number; }
+interface PoLine { id: string; variantId: string; sku: string; name: string; orderedQty: number; receivedQty: number; unitCost: number; trackingMode?: string; expiryTracked?: boolean; }
 interface Po { id: string; poNumber: string; status: string; locationId: string; supplierId: string; supplierName: string; grandTotal: number; lines: PoLine[]; version: number; }
 interface Page<T> { items: T[]; total: number; }
 interface DraftLine { variantId: string; sku: string; name: string; quantity: string; unitCost: string; }
@@ -57,22 +57,39 @@ function NewOrder({ onCreated }: { onCreated: (id: string) => void }) {
 function OrderDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
   const { can } = useAuth();
   const s = useAsync(() => get<Po>(`/api/purchasing/orders/${id}`), [id]);
-  const [recv, setRecv] = useState<Record<string, string>>({}); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
+  const [bat, setBat] = useState<Record<string, { no: string; mfg?: string; exp?: string }>>({});
+  // One key per attempt: a retry of the same click is safe, but changing any entry starts a new receipt.
+  const attempt = useRef<string | null>(null);
+  const [recv, setRecv] = useState<Record<string, string>>({});
+  useEffect(() => { attempt.current = null; }, [recv, bat]); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
   async function act(fn: () => Promise<unknown>, done: string) { setErr(''); setOk(''); try { await fn(); setOk(done); s.reload(); onChanged(); } catch (x) { setErr(errText(x)); } }
   return (<Card title="Order details"><DataState s={s}>{(po) => (<>
     <p><b>{po.poNumber}</b> · {po.supplierName} · <span className="tag">{po.status}</span> · {money(po.grandTotal)}</p>
     {err && <Notice kind="error">{err}</Notice>}{ok && <Notice kind="ok">{ok}</Notice>}
     <Table head={['SKU', 'Item', 'Ordered', 'Received', 'Cost', po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED' ? 'Receive now' : '']} rows={po.lines.map((l) => [l.sku, l.name, qty(l.orderedQty), qty(l.receivedQty), money(l.unitCost),
-      (po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && can('purchase.receive') ? <input key="i" size={6} inputMode="decimal" aria-label={`Receive ${l.name}`} value={recv[l.id] ?? ''} onChange={(e) => setRecv({ ...recv, [l.id]: e.target.value })} /> : ''])} />
+      (po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && can('purchase.receive')
+        ? l.trackingMode === 'SERIAL' ? <span key="i" className="muted">Serial items cannot be received on this screen</span>
+          : <span key="i"><input size={6} inputMode="decimal" aria-label={`Receive ${l.name}`} value={recv[l.id] ?? ''} onChange={(e) => setRecv({ ...recv, [l.id]: e.target.value })} />
+            {l.trackingMode === 'BATCH' && <span className="row"><input size={10} placeholder="Batch no." aria-label={`Batch number for ${l.name}`} value={bat[l.id]?.no ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], no: e.target.value } })} />
+              <label>Made <input type="date" aria-label={`Manufacture date for ${l.name}`} value={bat[l.id]?.mfg ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], mfg: e.target.value } })} /></label>
+              <label>Expires{l.expiryTracked ? ' *' : ''} <input type="date" aria-label={`Expiry date for ${l.name}`} value={bat[l.id]?.exp ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], exp: e.target.value } })} /></label></span>}</span> : ''])} />
     <div className="row">
       {po.status === 'DRAFT' && can('purchase.approve') && <button className="primary" onClick={() => void act(() => post(`/api/purchasing/orders/${po.id}/approve`, { version: po.version }), 'Order approved.')}>Approve</button>}
       {(po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && can('purchase.receive') && <button className="primary" disabled={!po.lines.some((l) => Number(recv[l.id]) > 0)} onClick={() => void act(async () => {
-        await post('/api/purchasing/receipts', { locationId: po.locationId, supplierId: po.supplierId, poId: po.id, idempotencyKey: `ui-${po.id}-${po.lines.map((l) => `${l.id}:${recv[l.id] ?? 0}:${l.receivedQty}`).join('|')}`.slice(0, 80),
-          lines: po.lines.filter((l) => Number(recv[l.id]) > 0).map((l) => ({ poLineId: l.id, variantId: l.variantId, quantity: recv[l.id] })) });
-        setRecv({});
+        const chosen = po.lines.filter((l) => Number(recv[l.id]) > 0);
+        for (const l of chosen) {
+          if (l.trackingMode === 'BATCH' && !(bat[l.id]?.no ?? '').trim()) throw new Error(`Enter the batch number for ${l.name}.`);
+          if (l.trackingMode === 'BATCH' && l.expiryTracked && !bat[l.id]?.exp) throw new Error(`${l.name} expires, so enter the expiry date from the pack.`);
+          if (l.trackingMode === 'BATCH' && bat[l.id]?.mfg && bat[l.id]?.exp && bat[l.id].exp! < bat[l.id].mfg!) throw new Error(`The expiry date for ${l.name} is before its manufacture date.`);
+        }
+        await post('/api/purchasing/receipts', { locationId: po.locationId, supplierId: po.supplierId, poId: po.id,
+          idempotencyKey: (attempt.current ??= `ui-${crypto.randomUUID()}`),
+          lines: chosen.map((l) => ({ poLineId: l.id, variantId: l.variantId, quantity: recv[l.id],
+            ...(l.trackingMode === 'BATCH' ? { newBatch: { batchNo: bat[l.id].no.trim(), ...(bat[l.id].mfg ? { mfgDate: bat[l.id].mfg } : {}), ...(bat[l.id].exp ? { expiryDate: bat[l.id].exp } : {}) } } : {}) })) });
+        setRecv({}); setBat({});
       }, 'Goods received into stock.')}>Receive goods</button>}
       {(po.status === 'DRAFT' || po.status === 'APPROVED') && <button className="danger" onClick={() => { const reason = window.prompt('Why is this order being cancelled?'); if (reason && reason.trim().length >= 3) void act(() => post(`/api/purchasing/orders/${po.id}/cancel`, { reason: reason.trim() }), 'Order cancelled.'); }}>Cancel order</button>}
     </div>
-    <p className="muted">Items that need a batch or expiry date are received through the API for now; this screen receives plain items.</p>
+    <p className="muted">Batch items need the batch number from the pack; items that expire also need the expiry date. Serial-numbered items are not received here.</p>
   </>)}</DataState></Card>);
 }

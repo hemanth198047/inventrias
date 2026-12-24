@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { get, post, qs } from '../api/client';
 import { useAuth } from '../auth';
+import { BusinessDetails, LocationDetails } from './Business';
 import { Card, DataState, Field, Notice, Table, errText, money, useAsync } from '../components/ui';
 
 interface Loc { id: string; code: string; name: string; }
@@ -12,6 +13,8 @@ interface Till { id: string; code: string; name: string; }
 export default function SetupPage() {
   const { can } = useAuth();
   return (<><h1>Setup</h1>
+    {can('settings.manage') && <BusinessDetails />}
+    {can('location.manage') && <LocationDetails />}
     {can('till.manage') && <Tills />}
     {can('supplier.manage') && <Suppliers />}
     {can('customer.manage') && <Customers />}

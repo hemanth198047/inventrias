@@ -23,6 +23,7 @@ public class CatalogueController {
     @GetMapping("/products/{id}") public ProductDetail get(@PathVariable UUID id) { return service.get(id); }
     @PostMapping("/products") @ResponseStatus(HttpStatus.CREATED) public ProductDetail create(@Valid @RequestBody ProductIn in) { return service.create(in); }
     @PutMapping("/products/{id}") public ProductDetail update(@PathVariable UUID id, @Valid @RequestBody ProductUpdate in) { return service.update(id, in); }
+    @PutMapping("/variants/{variantId}/prices") public ProductDetail prices(@PathVariable UUID variantId, @Valid @RequestBody PriceUpdate in) { return service.updatePrices(variantId, in); }
     @PostMapping("/products/{id}/lifecycle") public ProductDetail lifecycle(@PathVariable UUID id, @Valid @RequestBody LifecycleChange in) { return service.changeLifecycle(id, in); }
     @PostMapping("/products/{id}/variants") @ResponseStatus(HttpStatus.CREATED) public ProductDetail addVariant(@PathVariable UUID id, @Valid @RequestBody VariantIn in) { return service.addVariant(id, in); }
     @PostMapping("/variants/{variantId}/barcodes") @ResponseStatus(HttpStatus.CREATED) public ProductDetail addBarcode(@PathVariable UUID variantId, @Valid @RequestBody BarcodeIn in) { return service.addBarcode(variantId, in); }

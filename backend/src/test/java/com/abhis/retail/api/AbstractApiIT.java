@@ -46,6 +46,8 @@ abstract class AbstractApiIT {
         r.add("retail.bootstrap.owner-username", () -> "owner");
         r.add("retail.bootstrap.owner-password", () -> OWNER_PW);
         r.add("retail.login.max-failures", () -> "3");
+        r.add("retail.bootstrap.owner-must-change", () -> "false");
+        r.add("retail.security.mfa-key", () -> "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=");   // test-only key
     }
 
     static {
@@ -70,6 +72,11 @@ abstract class AbstractApiIT {
             if (csrf && xsrf() != null) b.header("X-XSRF-TOKEN", xsrf());
             b.method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofString(body));
             return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+        }
+        HttpResponse<String> postCsv(String p, String csv) throws Exception {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://localhost:" + port + p)).header("Content-Type", "text/csv");
+            if (xsrf() != null) b.header("X-XSRF-TOKEN", xsrf());
+            return http.send(b.POST(HttpRequest.BodyPublishers.ofString(csv)).build(), HttpResponse.BodyHandlers.ofString());
         }
         HttpResponse<String> get(String p) throws Exception { return send("GET", p, null, false); }
         HttpResponse<String> post(String p, String body) throws Exception { return send("POST", p, body, true); }
