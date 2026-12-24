@@ -32,7 +32,7 @@ public final class PurchasingDtos {
                         List<PoLineOut> lines, int version) {}
     public record PoSummary(UUID id, String poNumber, String status, String supplierName, LocalDate orderDate, BigDecimal grandTotal) {}
 
-    public record GrnLineIn(UUID poLineId, @NotNull UUID variantId, @NotNull BigDecimal quantity, BigDecimal unitCost, UUID batchId, @Valid BatchIn newBatch) {}
+    public record GrnLineIn(UUID poLineId, @NotNull UUID variantId, @NotNull BigDecimal quantity, BigDecimal unitCost, UUID batchId, @Valid BatchIn newBatch, List<String> serials) {}
     public record ChargeIn(@NotBlank String kind, @NotNull BigDecimal amount, String description) {}
     public record GrnIn(@NotNull UUID locationId, @NotNull UUID supplierId, UUID poId, String supplierRef, LocalDate receivedDate, String notes,
                         @NotEmpty @Valid List<GrnLineIn> lines, @Valid List<ChargeIn> charges, @Size(max = 80) String idempotencyKey) {}

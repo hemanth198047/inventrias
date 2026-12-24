@@ -73,8 +73,11 @@ public class InventoryService {
     }
 
     /** Reversal without a permission check: callers (e.g. receipt reversal) must have authorised the business action themselves. */
+    public PostResult reverseInternal(long ledgerId, String reason, String idempotencyKey) { return reverseInternal(ledgerId, reason, idempotencyKey, false); }
+
+    /** serialAllowed is true only for a receipt reversal that has already dealt with the serial units it created. */
     @Transactional
-    public PostResult reverseInternal(long ledgerId, String reason, String idempotencyKey) {
+    public PostResult reverseInternal(long ledgerId, String reason, String idempotencyKey, boolean serialAllowed) {
         var o = jdbc.sql("""
                 SELECT location_id, variant_id, batch_id, movement_type, quantity_delta, unit_cost, reverses_id FROM stock_ledger WHERE id = :id AND entity_id = :e""")
                 .param("id", ledgerId).param("e", entity.currentEntityId())
@@ -86,7 +89,7 @@ public class InventoryService {
             throw new Errors.Conflict("That movement was already reversed.");
         if (delta.signum() > 0) engine.withdrawLayerOf(ledgerId, delta);
         var posted = engine.post(new InventoryEngine.Posting(loc, variant, batch, Type.REVERSAL, delta.negate(), delta.signum() < 0 ? cost : null,
-                reason.trim(), "REVERSAL_OF", Long.toString(ledgerId), ledgerId, idempotencyKey, access.currentUserId(), null));
+                reason.trim(), "REVERSAL_OF", Long.toString(ledgerId), ledgerId, idempotencyKey, access.currentUserId(), null), serialAllowed);
         if (!posted.duplicate() && MANUAL_REVERSIBLE.contains((String) o[3])) accounting.reverseSource("STOCK", Long.toString(ledgerId), "reversal of stock movement " + ledgerId);
         if (!posted.duplicate()) audit.record("STOCK_REVERSAL", "stock_ledger", Long.toString(posted.ledgerId()), loc, Map.of("reverses", ledgerId, "reason", reason.trim()));
         return new PostResult(posted.ledgerId(), posted.onHand(), posted.avgCost(), posted.duplicate());

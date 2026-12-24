@@ -2,7 +2,7 @@
 
 A modular-monolith retail system: inventory ledger, point of sale, purchasing, operational accounting, customers and loyalty, reports, India GST arithmetic, and sandboxed integrations. One Spring Boot service, one PostgreSQL database, one React app.
 
-**Status: code-complete for the planned phases, not production-proven.** Backend has 206 automated tests (51 unit, 155 integration against real PostgreSQL). The frontend builds, has 41 unit/component tests, and `frontend/e2e/smoke.mjs` is a committed browser smoke test (sign-in, every screen, a sale, an offline sale, closing the till, a refused import) that passed against the real backend on 2026-12-23; other flows were walked through manually in headless Chrome. The Docker images have never been built. Read `docs/KNOWN_LIMITATIONS.md` before relying on it.
+**Status: code-complete for the planned phases, not production-proven.** Backend has 212 automated tests (51 unit, 161 integration against real PostgreSQL). The frontend builds, has 41 unit/component tests, and `frontend/e2e/smoke.mjs` is a committed browser smoke test (sign-in, every screen, a sale, an offline sale, closing the till, a refused import) that passed against the real backend on 2026-12-23; other flows were walked through manually in headless Chrome. The Docker images have never been built. Read `docs/KNOWN_LIMITATIONS.md` before relying on it.
 
 ## Quick start (local trial)
 Requires Java 21, Maven, Node 20+, PostgreSQL 16.

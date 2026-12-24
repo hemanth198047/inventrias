@@ -61,15 +61,16 @@ function OrderDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
   // One key per attempt: a retry of the same click is safe, but changing any entry starts a new receipt.
   const attempt = useRef<string | null>(null);
   const [recv, setRecv] = useState<Record<string, string>>({});
-  useEffect(() => { attempt.current = null; }, [recv, bat]); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
+  const [ser, setSer] = useState<Record<string, string>>({});
+  useEffect(() => { attempt.current = null; }, [recv, bat, ser]); const [err, setErr] = useState(''); const [ok, setOk] = useState('');
   async function act(fn: () => Promise<unknown>, done: string) { setErr(''); setOk(''); try { await fn(); setOk(done); s.reload(); onChanged(); } catch (x) { setErr(errText(x)); } }
   return (<Card title="Order details"><DataState s={s}>{(po) => (<>
     <p><b>{po.poNumber}</b> · {po.supplierName} · <span className="tag">{po.status}</span> · {money(po.grandTotal)}</p>
     {err && <Notice kind="error">{err}</Notice>}{ok && <Notice kind="ok">{ok}</Notice>}
     <Table head={['SKU', 'Item', 'Ordered', 'Received', 'Cost', po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED' ? 'Receive now' : '']} rows={po.lines.map((l) => [l.sku, l.name, qty(l.orderedQty), qty(l.receivedQty), money(l.unitCost),
       (po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && can('purchase.receive')
-        ? l.trackingMode === 'SERIAL' ? <span key="i" className="muted">Serial items cannot be received on this screen</span>
-          : <span key="i"><input size={6} inputMode="decimal" aria-label={`Receive ${l.name}`} value={recv[l.id] ?? ''} onChange={(e) => setRecv({ ...recv, [l.id]: e.target.value })} />
+        ? <span key="i"><input size={6} inputMode="decimal" aria-label={`Receive ${l.name}`} value={recv[l.id] ?? ''} onChange={(e) => setRecv({ ...recv, [l.id]: e.target.value })} />
+            {l.trackingMode === 'SERIAL' && <textarea rows={3} placeholder="One serial / IMEI per line" aria-label={`Serial numbers for ${l.name}`} value={ser[l.id] ?? ''} onChange={(e) => setSer({ ...ser, [l.id]: e.target.value })} />}
             {l.trackingMode === 'BATCH' && <span className="row"><input size={10} placeholder="Batch no." aria-label={`Batch number for ${l.name}`} value={bat[l.id]?.no ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], no: e.target.value } })} />
               <label>Made <input type="date" aria-label={`Manufacture date for ${l.name}`} value={bat[l.id]?.mfg ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], mfg: e.target.value } })} /></label>
               <label>Expires{l.expiryTracked ? ' *' : ''} <input type="date" aria-label={`Expiry date for ${l.name}`} value={bat[l.id]?.exp ?? ''} onChange={(e) => setBat({ ...bat, [l.id]: { ...bat[l.id], exp: e.target.value } })} /></label></span>}</span> : ''])} />
@@ -77,7 +78,13 @@ function OrderDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
       {po.status === 'DRAFT' && can('purchase.approve') && <button className="primary" onClick={() => void act(() => post(`/api/purchasing/orders/${po.id}/approve`, { version: po.version }), 'Order approved.')}>Approve</button>}
       {(po.status === 'APPROVED' || po.status === 'PARTIALLY_RECEIVED') && can('purchase.receive') && <button className="primary" disabled={!po.lines.some((l) => Number(recv[l.id]) > 0)} onClick={() => void act(async () => {
         const chosen = po.lines.filter((l) => Number(recv[l.id]) > 0);
+        const serialsOf = (id: string) => (ser[id] ?? '').split(/[\n,;]+/).map((x) => x.trim()).filter(Boolean);
         for (const l of chosen) {
+          if (l.trackingMode === 'SERIAL') {
+            const n = serialsOf(l.id).length;
+            if (!Number.isInteger(Number(recv[l.id]))) throw new Error(`${l.name} is received in whole units.`);
+            if (n !== Number(recv[l.id])) throw new Error(`${l.name}: you entered ${n} serial number${n === 1 ? '' : 's'} for ${recv[l.id]} unit${Number(recv[l.id]) === 1 ? '' : 's'}. They must match.`);
+          }
           if (l.trackingMode === 'BATCH' && !(bat[l.id]?.no ?? '').trim()) throw new Error(`Enter the batch number for ${l.name}.`);
           if (l.trackingMode === 'BATCH' && l.expiryTracked && !bat[l.id]?.exp) throw new Error(`${l.name} expires, so enter the expiry date from the pack.`);
           if (l.trackingMode === 'BATCH' && bat[l.id]?.mfg && bat[l.id]?.exp && bat[l.id].exp! < bat[l.id].mfg!) throw new Error(`The expiry date for ${l.name} is before its manufacture date.`);
@@ -85,11 +92,12 @@ function OrderDetail({ id, onChanged }: { id: string; onChanged: () => void }) {
         await post('/api/purchasing/receipts', { locationId: po.locationId, supplierId: po.supplierId, poId: po.id,
           idempotencyKey: (attempt.current ??= `ui-${crypto.randomUUID()}`),
           lines: chosen.map((l) => ({ poLineId: l.id, variantId: l.variantId, quantity: recv[l.id],
+            ...(l.trackingMode === 'SERIAL' ? { serials: serialsOf(l.id) } : {}),
             ...(l.trackingMode === 'BATCH' ? { newBatch: { batchNo: bat[l.id].no.trim(), ...(bat[l.id].mfg ? { mfgDate: bat[l.id].mfg } : {}), ...(bat[l.id].exp ? { expiryDate: bat[l.id].exp } : {}) } } : {}) })) });
-        setRecv({}); setBat({});
+        setRecv({}); setBat({}); setSer({});
       }, 'Goods received into stock.')}>Receive goods</button>}
       {(po.status === 'DRAFT' || po.status === 'APPROVED') && <button className="danger" onClick={() => { const reason = window.prompt('Why is this order being cancelled?'); if (reason && reason.trim().length >= 3) void act(() => post(`/api/purchasing/orders/${po.id}/cancel`, { reason: reason.trim() }), 'Order cancelled.'); }}>Cancel order</button>}
     </div>
-    <p className="muted">Batch items need the batch number from the pack; items that expire also need the expiry date. Serial-numbered items are not received here.</p>
+    <p className="muted">Batch items need the batch number from the pack; items that expire also need the expiry date. Serial-numbered items need one serial number (IMEI for phones) per unit, one per line.</p>
   </>)}</DataState></Card>);
 }

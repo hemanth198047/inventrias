@@ -23,12 +23,13 @@ import java.util.*;
 
 @Service
 public class ReceivingService {
+    private final com.abhis.retail.stockops.SerialService serialUnits;
     private static final Set<String> CHARGE_KINDS = Set.of("FREIGHT", "LOADING", "INSURANCE", "CUSTOMS", "OTHER");
     private final JdbcClient jdbc; private final AccessService access; private final AuditService audit; private final EntityContext entity;
     private final DocumentNumbers numbers; private final InventoryEngine engine; private final InventoryService inventory; private final BigDecimal overReceiptPct; private final com.abhis.retail.accounting.AccountingService accounting;
     public ReceivingService(JdbcClient jdbc, AccessService access, AuditService audit, EntityContext entity, DocumentNumbers numbers, InventoryEngine engine,
-                            InventoryService inventory, com.abhis.retail.accounting.AccountingService accounting, @Value("${retail.procurement.over-receipt-pct:0}") BigDecimal overReceiptPct) {
-        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.inventory = inventory; this.overReceiptPct = overReceiptPct; this.accounting = accounting;
+                            InventoryService inventory, com.abhis.retail.accounting.AccountingService accounting, com.abhis.retail.stockops.SerialService serialUnits, @Value("${retail.procurement.over-receipt-pct:0}") BigDecimal overReceiptPct) {
+        this.jdbc = jdbc; this.access = access; this.audit = audit; this.entity = entity; this.numbers = numbers; this.engine = engine; this.inventory = inventory; this.overReceiptPct = overReceiptPct; this.accounting = accounting; this.serialUnits = serialUnits;
     }
 
     private record PoLine(UUID id, UUID variantId, BigDecimal ordered, BigDecimal received, BigDecimal unitCost) {}
@@ -75,6 +76,12 @@ public class ReceivingService {
                 cost = pl.unitCost();
             } else if (cost == null) throw new Errors.Invalid("Enter the unit cost for each line.");
             if (cost.signum() < 0 || cost.stripTrailingZeros().scale() > 4) throw new Errors.Invalid("Cost must be zero or more with at most 4 decimals.");
+            boolean serial = serialUnits.isSerial(l.variantId());
+            if (serial) {
+                if (l.serials() == null || l.serials().isEmpty()) throw new Errors.Invalid("Enter the serial number of every unit received for this item.");
+                if (l.quantity().stripTrailingZeros().scale() > 0 || l.quantity().intValueExact() != l.serials().size()) throw new Errors.Invalid("The number of serial numbers (" + l.serials().size() + ") must equal the quantity received (" + l.quantity().stripTrailingZeros().toPlainString() + ").");
+                if (l.batchId() != null || l.newBatch() != null) throw new Errors.Invalid("Serial-numbered items do not use batches.");
+            } else if (l.serials() != null && !l.serials().isEmpty()) throw new Errors.Invalid("Serial numbers were given for an item that is not serial-tracked.");
             UUID batch = l.batchId();
             if (l.newBatch() != null) { if (batch != null) throw new Errors.Invalid("Choose an existing batch or enter a new one, not both."); batch = inventory.findOrCreateBatch(l.variantId(), l.newBatch()); }
             if (!keys.add(l.variantId() + "|" + batch + "|" + l.poLineId())) throw new Errors.Invalid("The same item and batch appears twice; combine the quantities.");
@@ -102,11 +109,14 @@ public class ReceivingService {
             Resolved r = rs.get(i);
             BigDecimal landed = r.cost().multiply(r.in().quantity()).add(alloc.get(i).amount()).divide(r.in().quantity(), 4, RoundingMode.HALF_UP);
             if (landed.compareTo(r.cost()) < 0) landed = r.cost();
-            var posted = engine.post(new Posting(in.locationId(), r.in().variantId(), r.batchId(), Type.PURCHASE_RECEIPT, r.in().quantity(), landed, null, "GRN", grnNumber, null,
-                    in.idempotencyKey() == null ? null : in.idempotencyKey() + ":" + idx, access.currentUserId(), null));
+            String lineKey = in.idempotencyKey() == null ? null : in.idempotencyKey() + ":" + idx;
+            long ledgerId = r.in().serials() != null && !r.in().serials().isEmpty()
+                    ? serialUnits.receiveUnits(in.locationId(), r.in().variantId(), r.in().serials(), landed, Type.PURCHASE_RECEIPT, "GRN", grnNumber, lineKey)
+                    : engine.post(new Posting(in.locationId(), r.in().variantId(), r.batchId(), Type.PURCHASE_RECEIPT, r.in().quantity(), landed, null, "GRN", grnNumber, null,
+                    lineKey, access.currentUserId(), null)).ledgerId();
             idx++;
             jdbc.sql("INSERT INTO goods_receipt_line(grn_id, po_line_id, variant_id, batch_id, quantity, unit_cost, landed_unit_cost, ledger_id) VALUES (:g,:p,:v,:b,:q,:c,:lc,:l)")
-                    .param("g", grnId).param("p", r.in().poLineId()).param("v", r.in().variantId()).param("b", r.batchId()).param("q", r.in().quantity()).param("c", r.cost()).param("lc", landed).param("l", posted.ledgerId()).update();
+                    .param("g", grnId).param("p", r.in().poLineId()).param("v", r.in().variantId()).param("b", r.batchId()).param("q", r.in().quantity()).param("c", r.cost()).param("lc", landed).param("l", ledgerId).update();
             if (r.po() != null) jdbc.sql("UPDATE purchase_order_line SET received_qty = received_qty + :q WHERE id = :id").param("q", r.in().quantity()).param("id", r.po().id()).update();
         }
         if (in.poId() != null) refreshPoStatus(in.poId());
@@ -126,7 +136,13 @@ public class ReceivingService {
         var lines = jdbc.sql("SELECT id, ledger_id, po_line_id, quantity FROM goods_receipt_line WHERE grn_id = :g").param("g", grnId)
                 .query((rs, n) -> new Object[]{rs.getObject(1, UUID.class), rs.getLong(2), rs.getObject(3, UUID.class), rs.getBigDecimal(4)}).list();
         for (Object[] l : lines) {
-            inventory.reverseInternal((Long) l[1], "Receipt reversed: " + in.reason().trim(), null);
+            // Serial units received on this receipt can be taken back only while every one is still in stock here.
+            var units = jdbc.sql("SELECT serial, status, location_id FROM serial_unit WHERE entity_id = :e AND received_ledger_id = :l").param("e", entity.currentEntityId()).param("l", l[1])
+                    .query((rs, n) -> new Object[]{rs.getString(1), rs.getString(2), rs.getObject(3, UUID.class)}).list();
+            for (Object[] u : units) if (!"IN_STOCK".equals(u[1]) || !h[0].equals(u[2]))
+                throw new Errors.Conflict("Serial " + u[0] + " from this receipt has been sold, moved or written off, so the receipt cannot be reversed. Return or correct that unit first.");
+            if (!units.isEmpty()) jdbc.sql("DELETE FROM serial_unit WHERE entity_id = :e AND received_ledger_id = :l").param("e", entity.currentEntityId()).param("l", l[1]).update();
+            inventory.reverseInternal((Long) l[1], "Receipt reversed: " + in.reason().trim(), null, !units.isEmpty());
             if (l[2] != null) jdbc.sql("UPDATE purchase_order_line SET received_qty = received_qty - :q WHERE id = :id").param("q", l[3]).param("id", l[2]).update();
         }
         jdbc.sql("UPDATE goods_receipt SET status='REVERSED', reversed_at=now(), reversed_by=:u, reverse_reason=:r WHERE id=:id").param("u", access.currentUserId()).param("r", in.reason().trim()).param("id", grnId).update();
